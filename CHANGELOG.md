@@ -4,6 +4,41 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Toolchain: Node only, Bun removed.** Tests run on `node:test` with
+  `node:assert/strict` (168 assertions rewritten), `bun.lock` replaced by
+  `package-lock.json`, `@types/bun` dropped, and CI switched from `setup-bun` to
+  `setup-node`. `node --test` runs the TypeScript tests directly via built-in type
+  stripping, so there is no build step and no test-framework dependency.
+  Requires Node 22.18+ for development (the published extension still runs on
+  Node 20).
+
+### Added
+
+- **Installer CLI** (`npx pi-iterm2-status setup|status|profiles`), the first half
+  of iTerm2-parity onboarding. Plans every change first and prints the diff;
+  writes only with `--apply`. Companion commands `status` and `profiles` read
+  preferences and never write. See `docs/setup.md`.
+- **Lossless preferences I/O with no dependencies** (`cli/bplist.mjs`): a binary
+  plist reader/writer, because both zero-dependency text paths destroy real
+  iTerm2 preferences — `plutil` refuses the file outright (a profile stores
+  `HotKey Characters` as a NUL byte) and `defaults read` truncates `<data>` blobs
+  and drops control characters. Verified by round-tripping a live 28 KB domain.
+- **Workgroup install**: a `Pi` workgroup mirroring Claude's Chat / Diff /
+  Review, with the generic `git difftool` diff pane copied verbatim and Review as
+  a plain `pi` session (Claude's `codeReview` mode is hardwired to Claude's CLI).
+- **Auto-enter triggers**: the `matchType 113/114` enter/exit pair with
+  `jobName = pi`, installed per profile in place of any existing pair, so
+  repeated installs never stack duplicates.
+- Writes are backed up, then read back and compared; a mismatch is rolled back
+  from the backup instead of left half-applied. `PI_ITERM2_PREFS_DOMAIN` and
+  `PI_ITERM2_STATUS_HOME` redirect the domain and backup directory so a full
+  apply can be tested against a throwaway domain.
+- 72 tests, up from 39.
+
 ## [0.1.0] — 2026-11-28
 
 ### Added

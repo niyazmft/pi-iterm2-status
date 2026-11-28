@@ -1,7 +1,7 @@
 /**
  * Live verification against a real iTerm2 session.
  *
- *   bun run verify          (or: bun run test/live-verify.ts)
+ *   npm run verify          (or: node test/live-verify.ts)
  *
  * Loads the extension with a fake ExtensionAPI, drives Pi's lifecycle events and
  * asserts what iTerm2 actually reports after each one (`it2 session get-status`).

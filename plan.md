@@ -10,13 +10,13 @@ changing behaviour; several decisions look arbitrary until you know the history.
 
 **v0.1.0 is functionally complete and verified on real hardware.** Everything in
 this list was run on the authoring machine (macOS, iTerm2 3.7.9, Pi 1.6.0,
-Node 26.13.1, Bun 1.4.5):
+Node 26.13.1):
 
 | Check | Command | Result |
 |---|---|---|
-| Typecheck | `bun run typecheck` | 0 errors (strict, `noUncheckedIndexedAccess`, `noUnusedLocals`) |
-| Unit tests | `bun test` | 39 pass / 0 fail, 98 assertions |
-| Live verification | `bun run verify` | all checks pass, on the **`hook`** layer, against a real iTerm2 session |
+| Typecheck | `npm run typecheck` | 0 errors (strict, `noUncheckedIndexedAccess`, `noUnusedLocals`) |
+| Unit tests | `npm test` | 39 pass / 0 fail, 98 assertions (before the installer; 72 now) |
+| Live verification | `npm run verify` | all checks pass, on the **`hook`** layer, against a real iTerm2 session |
 
 The live run observed this exact sequence from iTerm2's own
 `it2 session get-status`:
@@ -34,8 +34,8 @@ session_shutdown       status=idle     detail=null
 
 ### First day
 
-1. `bun install && bun run typecheck && bun test` — should be green.
-2. Inside iTerm2 with the Python API enabled: `bun run verify`.
+1. `npm install && npm run typecheck && npm test` — should be green.
+2. Inside iTerm2 with the Python API enabled: `npm run verify`.
 3. **Publish is not done.** `npm whoami` was unauthenticated on the authoring
    machine, and `package.json` has no `repository`/`homepage` yet. See §8.
 4. There is **no git remote**; the repo has a single initial commit.
@@ -274,11 +274,11 @@ it hook-only and small, exactly as the maintainer asked of the Codex author.
 | Layer precedence, pinned overrides, ring ownership rules | `test/core.test.ts` |
 | `it2` argument construction, stdin payloads, failure reporting | `test/transports.test.ts` |
 | Probe: change vs no-op vs failure | `test/transports.test.ts` |
-| Real iTerm2 acceptance of the whole chain | `bun run verify` (manual, inside iTerm2) |
+| Real iTerm2 acceptance of the whole chain | `npm run verify` (manual, inside iTerm2) |
 | The `osc` layer against a real iTerm2 | manual: `/pi-iterm2-status test` in a TUI session |
 
 CI (`.github/workflows/ci.yml`) runs install → typecheck → unit tests on Ubuntu.
-It cannot run `bun run verify`; keep that manual.
+It cannot run `npm run verify`; keep that manual.
 
 ---
 

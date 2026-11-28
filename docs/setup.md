@@ -1,0 +1,379 @@
+# Onboarding design — `pi-iterm2-status setup`
+
+Status: **prefs layer implemented and verified; the rest is designed, not built.**
+Six decisions were made with the owner; this file is the contract for the
+installer work. What exists today is `cli/bplist.mjs`, `cli/equal.mjs`,
+`cli/prefs.mjs`, `cli/plan.mjs` and `cli/main.mjs` (`setup` with `--apply`,
+`status`, `profiles`), covered by `test/cli.test.ts`. Still missing: the
+interactive pickers, the summary/confirm flow, the extension-install step, the
+record file, `--advanced`, `--resume`, `verify` and `uninstall`.
+
+---
+
+## 1. Decisions
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | Where does setup run? | A **standalone CLI** run by the user: `npx pi-iterm2-status setup`. npm is the distribution channel; nothing to install beyond Node. |
+| 2 | Scope | **Full parity** with iTerm2's Claude Code installer: toolbelt, Session Status tool, Workgroup, auto-enter triggers, uninstall. |
+| 3 | Python API | **(c) + (b).** Default path never enables it and never restarts iTerm2. `--advanced` opts into enabling it and pinning the `hook` transport, staged across a relaunch. |
+| 4 | Workgroup shape | **Straight mirror**: Chat (root) / Diff (peer) / Review (peer). Diff is copied from iTerm2's own generic definition. Review is a plain `pi` session. |
+| 5 | First-run nudge | **None.** No TUI notice, no macOS notification. Onboarding starts when the user runs `setup` or reads the README. |
+| 6 | Trigger profiles | **Interactive multi-select**, all profiles checked by default. Idempotent — an existing Pi pair is replaced, never stacked. |
+
+Tooling: **zero runtime dependencies.** Everything goes through macOS's own
+`plutil`, `defaults` and `osascript`.
+
+---
+
+## 2. Verified facts (read off this machine's iTerm2 3.7.9)
+
+Read from `~/Library/Preferences/com.googlecode.iterm2.plist` with the Claude
+Code integration installed. These are the exact shapes we must produce.
+
+**Workgroups** — top-level key `Workgroups`, a **`<data>` blob** whose bytes are
+UTF-8 JSON:
+
+```json
+[{
+  "uniqueIdentifier": "builtin.claudeCode",
+  "name": "Claude Code",
+  "sessions": [
+    { "uniqueIdentifier": "builtin.claudeCode.main", "kind": {"kind": "root"},
+      "mode": "regular", "displayName": "Chat", "command": "",
+      "perFileCommand": "", "urlString": "",
+      "toolbarItems": [{"kind":"modeSwitcher"},{"kind":"gitStatus"},
+                       {"kind":"autoRequestReviewWhenIdle"}] },
+
+    { "uniqueIdentifier": "builtin.claudeCode.diff", "kind": {"kind": "peer"},
+      "parentID": "builtin.claudeCode.main",
+      "mode": "diff", "displayName": "Diff",
+      "command": "git difftool -y -x vimdiff \\(gitBase)",
+      "perFileCommand": "git difftool -y -x vimdiff \\(gitBase) -- \\(file)",
+      "urlString": "",
+      "toolbarItems": [{"kind":"modeSwitcher"},{"kind":"changedFileSelector"},
+                       {"kind":"gitBaseSelector"},{"kind":"navigation", ...}] },
+
+    { "uniqueIdentifier": "builtin.claudeCode.review", "kind": {"kind": "peer"},
+      "parentID": "builtin.claudeCode.main",
+      "mode": "codeReview", "displayName": "Code Review",
+      "command": "claude \\(codeReviewModelFlag) \\(codeReviewPrompt) --append-system-prompt-file '\\(codeReviewSystemPromptFile)' --settings '\\(codeReviewSettingsFile)'",
+      "toolbarItems": [{"kind":"modeSwitcher"},{"kind":"reload", ...},
+                       {"kind":"codeReviewModelSelector"},
+                       {"kind":"autoSendClippingsWhenIdle"}] }
+  ]
+}]
+```
+
+**Triggers** — per-profile, inside `New Bookmarks[]."Triggers"`:
+
+```
+{ action = iTermEnterWorkgroupTrigger; matchType = 113;
+  parameter = "builtin.claudeCode";            # the workgroup id
+  eventParams = { jobName = claude; };
+  contentregex = ""; regex = ""; partial = 0; disabled = 0; }
+
+{ action = iTermExitWorkgroupTrigger; matchType = 114;
+  parameter = "";
+  eventParams = { jobName = claude; leaderOnly = 1; };
+  contentregex = ""; regex = ""; partial = 0; disabled = 0; }
+```
+
+**Other keys:** `ToolbeltTools = ( Jobs, "Session Status" )` — an array of
+enabled toolbelt tools. `EnableAPIServer = 1` is the Python API flag.
+Profiles live in `New Bookmarks`; the default profile's `Guid` is
+`Default Bookmark Guid`.
+
+**What does not port:** `mode: "codeReview"` is hardwired to Claude's CLI — its
+command interpolates `\(codeReviewModelFlag)`, `\(codeReviewSystemPromptFile)`,
+`\(codeReviewSettingsFile)`, and its toolbar kinds are Claude-only. Pi gets
+`mode: "regular"` for the review peer. `mode: "diff"` **is** generic and is
+copied verbatim.
+
+---
+
+## 3. What `setup` does, in order
+
+Summary-first, like iTerm2: every change is listed up front with an explicit
+`[y/N]` before anything is written.
+
+```
+$ npx pi-iterm2-status setup
+
+  This will change:
+    1. install the Pi extension          pi install npm:pi-iterm2-status
+    2. enable the Session Status tool     ToolbeltTools += "Session Status"
+    3. add a "Pi" workgroup               Chat / Diff / Review
+    4. add enter/exit triggers            profiles you pick (jobName = pi)
+    5. write the installer's own record   ~/.pi/agent/pi-iterm2-status.json
+
+  It will not touch: the Claude Code integration, your other profiles,
+  your shell config, or anything outside iTerm2's preferences.
+  A backup of the preferences file is written before the first change.
+
+  Continue? [y/N]
+```
+
+Then, one numbered step at a time:
+
+1. **Preflight** — macOS, iTerm2 installed, `pi` on `PATH`, preferences readable.
+   Abort with a specific reason rather than half-installing.
+2. **Extension** — detect whether `pi-iterm2-status` is already installed
+   (`pi list`, else `~/.pi/agent/npm`); offer `pi install npm:pi-iterm2-status`.
+   Skippable, remembered if the user declines.
+3. **Toolbelt** — add `"Session Status"` to `ToolbeltTools` if absent. Showing
+   the toolbelt *itself* is a per-window state that only takes effect after
+   iTerm2 re-reads preferences, so this step ends with `⌘⇧B` as the one manual
+   action, printed plainly.
+4. **Workgroup** — append the Pi workgroup (§4) to `Workgroups`. Never modifies
+   or removes `builtin.claudeCode`.
+5. **Triggers** — interactive profile multi-select (§5); write the trigger pair
+   for `jobName = pi` into each chosen profile.
+6. **Record + verify** — write `~/.pi/agent/pi-iterm2-status.json`, re-read
+   prefs and assert every intended change is present, then stage the live check
+   (§6).
+
+`--advanced` adds a step 7: enable `EnableAPIServer`, pin `transport: "hook"`
+in the record, and stage the relaunch (§6).
+
+---
+
+## 4. The Pi workgroup we write
+
+```json
+[{
+  "uniqueIdentifier": "pi-iterm2-status",
+  "name": "Pi",
+  "sessions": [
+    { "uniqueIdentifier": "pi-iterm2-status.main", "kind": {"kind":"root"},
+      "mode": "regular", "displayName": "Chat", "command": "",
+      "perFileCommand": "", "urlString": "",
+      "toolbarItems": [{"kind":"modeSwitcher"},{"kind":"gitStatus"}] },
+
+    { "uniqueIdentifier": "pi-iterm2-status.diff", "kind": {"kind":"peer"},
+      "parentID": "pi-iterm2-status.main",
+      "mode": "diff", "displayName": "Diff",
+      "command": "git difftool -y -x vimdiff \\(gitBase)",
+      "perFileCommand": "git difftool -y -x vimdiff \\(gitBase) -- \\(file)",
+      "urlString": "",
+      "toolbarItems": [{"kind":"modeSwitcher"},{"kind":"changedFileSelector"},
+                       {"kind":"gitBaseSelector"}] },
+
+    { "uniqueIdentifier": "pi-iterm2-status.review", "kind": {"kind":"peer"},
+      "parentID": "pi-iterm2-status.main",
+      "mode": "regular", "displayName": "Review",
+      "command": "pi \"review the uncommitted changes\"",
+      "perFileCommand": "", "urlString": "",
+      "toolbarItems": [{"kind":"modeSwitcher"},{"kind":"reload"}] }
+  ]
+}]
+```
+
+Deliberate differences from Claude's, and why:
+
+- **No `autoRequestReviewWhenIdle`, no `codeReviewModelSelector`,
+  no `autoSendClippingsWhenIdle`.** All drive Claude-only machinery. Shipping
+  them on a Pi workgroup would render dead controls.
+- **`navigation` toolbar item dropped from Diff.** It carries serialized
+  keybinding blobs (`0xf703-0x340000-0x7c-0x1`) that are version- and
+  config-specific; `changedFileSelector` + `gitBaseSelector` are the parts that
+  make the pane useful.
+- **Review is `regular`**, not `codeReview`. Overridable at install time:
+  `--review-command '<cmd>'`, or by running whichever Pi review command the user
+  prefers.
+- **`gitStatus` kept on Chat** — generic, and it is what makes the diff pane
+  legible.
+
+Entering it: `Shell > Workgroups > Pi`, or automatically via §5.
+
+---
+
+## 5. Triggers
+
+Interactive picker, all checked, mirroring iTerm2's installer:
+
+```
+  Profiles to auto-enter the Pi workgroup:
+
+    [x] Default
+    [x] Hotkey Window
+
+  space toggles, enter accepts, a skips this step
+```
+
+Written per chosen profile: `matchType 113` (`parameter = "pi-iterm2-status"`,
+`jobName = pi`) and `matchType 114` (`leaderOnly = 1`, empty `parameter`).
+
+**Idempotency rule:** before writing, remove every existing trigger whose
+`action` is `iTermEnterWorkgroupTrigger`/`iTermExitWorkgroupTrigger` **and**
+whose `eventParams.jobName` is `pi`. Then append the fresh pair. Re-running
+`setup` any number of times leaves exactly one pair per profile. Triggers for
+`jobName = claude` are never matched by that filter and are structurally
+untouchable.
+
+---
+
+## 6. Restarts: how the two paths differ
+
+The hard constraint: **iTerm2 holds preferences in memory and rewrites them on
+change and on quit.** A write made behind its back can be silently clobbered.
+All writes therefore go through `defaults`/cfprefsd, never by editing the plist
+file directly (§8), and every install ends with a durability check.
+
+**Default path (no Python API).**
+Nothing requires iTerm2 to restart for *status* — the `osc` layer is just
+`OSC 21337` on the TTY. The prefs-written parts (workgroup, triggers, toolbelt
+tool) are the ones at risk. So `setup` writes them, then:
+
+- prints `⌘⇧B` as the single manual action for the toolbelt;
+- runs the **durability check**: after a short delay, re-read the prefs and
+  confirm `Workgroups` still contains `pi-iterm2-status` and the triggers are
+  still there;
+- if iTerm2 clobbered them, it says exactly that, offers to quit and reopen
+  iTerm2 via `osascript`, and re-verifies on the next run (`npx … setup
+  --resume`). It never quits iTerm2 without asking, because the installer may be
+  running inside it.
+
+**Advanced path (b) — `--advanced`.**
+Adds `EnableAPIServer = 1` and `transport: "hook"` in the record, both of which
+need a relaunch to take effect. The installer stages them, prints the one-line
+resume instruction, and exits without pretending to be finished:
+
+```
+  Staged, not yet active:
+    • Python API enabled          (needs iTerm2 to relaunch)
+    • status transport: hook      (needs a new Pi session)
+
+  Quit iTerm2, reopen it, then run:
+    npx pi-iterm2-status setup --resume
+```
+
+`--resume` skips completed steps, re-validates, probes the `hook` transport
+against a real session, and falls back to `osc` (recording the fallback) if the
+probe fails. That fallback is the existing behaviour in `transports.ts`; the
+installer only makes it visible instead of silent.
+
+---
+
+## 7. Changes to the extension itself
+
+Almost none, deliberately.
+
+- **New: a record file** `~/.pi/agent/pi-iterm2-status.json`, written only by
+  `setup`:
+  ```json
+  { "version": 1, "installedAt": "...", "workgroupId": "pi-iterm2-status",
+    "transport": "auto" | "hook" | "osc",
+    "triggers": [{"profileGuid": "...", "added": ["enter","exit"]}],
+    "backup": "~/Library/Application Support/pi-iterm2-status/backups/2026-…-iterm2.plist",
+    "declined": ["extension"] }
+  ```
+  `transports.ts` reads `transport` as the default, with
+  `PI_ITERM2_STATUS_TRANSPORT` still winning as an escape hatch. This is the one
+  crack in "zero configuration": the file is optional, its absence means `auto`,
+  and nothing else in the extension reads it.
+- **Unchanged:** the state machine, the three transports, the probe, the doctor
+  command and the progress-ring ownership rule.
+
+---
+
+## 8. Preferences I/O (the mechanism)
+
+**This section was rewritten after testing: the original plan (`plutil` → `defaults
+import`) is impossible on real preferences.**
+
+What was tried, on this machine's iTerm2 3.7.9 domain (28 KB, 137 keys):
+
+| Path | Result |
+|---|---|
+| `plutil -convert xml1` / `-json`, whole file | **Fails.** `Invalid object in plist for property list format`: the Hotkey Window profile stores `HotKey Characters` as a NUL byte, which XML and JSON cannot represent. Any user with a hotkey-window profile hits this. |
+| `defaults read <domain>` (old-style text) | **Lossy.** `<data>` blobs print **truncated** (`bytes = 0x5b7b2275 … 69`), and the NUL prints as `""`. Neither is safe to write back. |
+| `defaults export` / `defaults import` (binary plist) | **Lossless.** Verified by round-tripping the whole domain: NUL, `uint64` sentinels, data blobs and microsecond timestamps all survive, and Python's `plistlib` reports the result equal to the original. This is also the cfprefsd-mediated channel, so other processes see the change. |
+
+Consequence: the CLI parses and emits **binary plists itself** (`cli/bplist.mjs`,
+~380 lines, no dependencies). Two details that only showed up in testing:
+
+- **Dates round-trip as `{ $date: secondsSince2001 }`**, not `Date`. A JS `Date`
+  holds milliseconds; iTerm2's `SULastCheckTime` carries microseconds, and a
+  `Date` round-trip silently rounded 996017µs to 996000µs — rewriting a value
+  this tool does not own.
+- **8-byte integers are signed** two's complement. `Screen`/`Space` hold
+  `0xffffffffffffffff`, which is `-1` to CoreFoundation; reading it unsigned and
+  writing it back is byte-identical either way, so the sign convention is chosen
+  to match CF rather than Python's display.
+
+The write path, in order:
+
+```
+defaults export <domain> -> /tmp/x.plist   (binary)
+parseBplist -> mutate in JS -> buildBplist -> /tmp/y.plist
+defaults import <domain> /tmp/y.plist
+read back, compare structurally; on mismatch restore the backup and throw
+```
+
+Rules:
+
+- **Backup first**, always: `<supportDir>/backups/<ts>-<domain>.plist`, plus a
+  copy of the on-disk plist for manual recovery. Path printed and returned.
+- **Verify after, roll back on mismatch.** A write that does not read back
+  identically is restored from the backup rather than left half-applied.
+- **Never partially apply.** Unreadable `Workgroups` blocks the whole write.
+- **No file writes to the plist.** Only `defaults import`, so cfprefsd stays the
+  single writer and iTerm2 is not racing us on the file itself.
+- **Idempotent by construction.** `planInstall` run on its own output reports no
+  changes, and `writePrefs` skips the import entirely when the tree already
+  matches — verified on a throwaway domain: byte-identical export, no write.
+- **Isolation for tests.** `PI_ITERM2_PREFS_DOMAIN` and `PI_ITERM2_STATUS_HOME`
+  redirect both the domain and the backup directory, so a full `--apply` can be
+  exercised against `com.example.pitest` seeded from real preferences.
+
+---
+
+## 9. Uninstall — full parity with iTerm2's
+
+`npx pi-iterm2-status uninstall` reverses exactly what the record file says was
+done, and nothing else. `--dry-run` prints the reversal first.
+
+- remove the `pi-iterm2-status` workgroup by `uniqueIdentifier`;
+- remove `pi`-job enter/exit triggers from the recorded profile GUIDs;
+- remove `"Session Status"` from `ToolbeltTools` **only if this tool added it**
+  (tracked in the record — if the user already had it, leave it);
+- leave `EnableAPIServer` alone unless `--advanced` set it, and even then ask:
+  other tools (including iTerm2's own Claude integration) may depend on it;
+- delete the record file; leave the backup behind and print its path.
+
+The extension itself is removed with `pi uninstall pi-iterm2-status`, printed as
+the last line, not done silently.
+
+---
+
+## 10. Companion commands
+
+| Command | Does |
+|---|---|
+| `npx pi-iterm2-status setup` | guided install, default path |
+| `npx pi-iterm2-status setup --advanced` | adds Python API + `hook` transport, staged |
+| `npx pi-iterm2-status setup --resume` | finish/verify a staged install |
+| `npx pi-iterm2-status setup --yes` | non-interactive; picks all defaults, skips the picker |
+| `npx pi-iterm2-status status` | every step as `done` / `missing` / `stale`, plus the live transport |
+| `npx pi-iterm2-status verify` | emits one `OSC 21337` + `OSC 9;4` in this tab so the user can see it work |
+| `npx pi-iterm2-status uninstall [--dry-run]` | reverse |
+
+`status` is the "did it stick" tool: it reads prefs fresh each time and never
+writes.
+
+---
+
+## 11. Known risks
+
+| Risk | Mitigation |
+|---|---|
+| iTerm2 clobbers externally-written prefs | write via `defaults import` (cfprefsd); durability check; ask before quitting iTerm2; `--resume` |
+| The hand-written bplist writer is wrong somewhere | 33 CLI tests including a real-domain round trip; verified against `PlistBuddy`, `plutil -lint` and Python `plistlib` on the actual 28 KB file; post-write read-back comparison |
+| Unreadable `Workgroups` blob | block the write, never overwrite |
+| Workgroup JSON schema drifts between iTerm2 versions | validate only the fields we need; drop unknown toolbar kinds; if iTerm2 drops the entry after a relaunch, `status` says `stale` with the version it was written against |
+| `changedFileSelector` / `gitBaseSelector` absent in older iTerm2 | degrade the Diff pane to `modeSwitcher` + `reload` |
+| Review pane quoting across shells | single command string, `pi "review the uncommitted changes"`, overridable with `--review-command` |
+| Disturbing the Claude integration | hard rule: no write ever targets `builtin.claudeCode`; verified by a pre/post diff assertion (only `Workgroups` and `New Bookmarks` changed, Claude's entries intact) |
+| `npx` needs network on first run | documented; `npm i -g` alternative |
+| Prefs domain has a byHost variant on some setups | detect: if `defaults -currentHost read` has the keys, write there instead |

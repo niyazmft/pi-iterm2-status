@@ -1,0 +1,292 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+
+import { buildBplist, parseBplist } from "../cli/bplist.mjs";
+import { deepEqual, firstDifference } from "../cli/equal.mjs";
+import {
+	ENTER_ACTION,
+	EXIT_ACTION,
+	JOB_NAME,
+	WORKGROUP_ID,
+	decodeWorkgroups,
+	encodeWorkgroups,
+	isInstalled,
+	isPiTrigger,
+	mergeTriggers,
+	piTriggerPair,
+	piWorkgroup,
+	planInstall,
+	profiles,
+} from "../cli/plan.mjs";
+
+describe("bplist", () => {
+	test("round-trips every type iTerm2 stores", () => {
+		const original = {
+			String: "hello",
+			Unicode: "héllo — 世界 🎉",
+			Nul: "\x00",
+			Int: 42,
+			NegativeInt64: -7,
+			Int64Sentinel: -1,
+			Real: 0.3591529428958893,
+			True: true,
+			False: false,
+			Data: new Uint8Array([0x5b, 0x7b, 0x22, 0x00, 0xff]),
+			When: { $date: 785000000.996017 },
+			List: [1, "two", [3]],
+			Nested: { a: { b: [{ c: "d" }] } },
+			Empty: {},
+			EmptyList: [],
+		};
+		const bytes = buildBplist(original);
+		assert.equal(deepEqual(parseBplist(bytes), original), true);
+	});
+
+	test("a NUL byte survives, which is why this is not XML", () => {
+		const bytes = buildBplist({ "HotKey Characters": "\x00" });
+		assert.equal((parseBplist(bytes) as any)["HotKey Characters"], "\x00");
+	});
+
+	test("long strings use the extended length form", () => {
+		const long = "x".repeat(70000);
+		assert.equal((parseBplist(buildBplist({ long })) as any).long, long);
+	});
+
+	test("dates keep sub-millisecond precision", () => {
+		const when = { $date: 785000000.996017 };
+		assert.equal((parseBplist(buildBplist({ when })) as any).when.$date, when.$date);
+	});
+
+	test("rejects a file that is not a binary plist", () => {
+		assert.throws(() => parseBplist(new TextEncoder().encode("<?xml version=")), /too short|header/);
+	});
+
+	test("deduplicates repeated strings but preserves structure", () => {
+		const value = { a: "same", b: "same", c: ["same", "same"] };
+		assert.equal(deepEqual(parseBplist(buildBplist(value)), value), true);
+		assert.ok(buildBplist(value).length < buildBplist({ a: "same", b: "other", c: ["x", "y"] }).length);
+	});
+});
+
+describe("deepEqual", () => {
+	test("ignores key order", () => {
+		assert.equal(deepEqual({ a: 1, b: 2 }, { b: 2, a: 1 }), true);
+	});
+
+	test("distinguishes values, lengths and types", () => {
+		assert.equal(deepEqual([1, 2], [1, 2, 3]), false);
+		assert.equal(deepEqual({ a: new Uint8Array([1]) }, { a: new Uint8Array([2]) }), false);
+		assert.equal(deepEqual({ a: 1 }, { a: true }), false);
+	});
+
+	test("reports the first difference as a path", () => {
+		assert.equal(firstDifference({ a: { b: { c: 1 } } }, { a: { b: { c: 2 } } }) as string | null, "a.b.c");
+		assert.equal(firstDifference({ a: 1 }, { a: 1 }), null);
+	});
+});
+
+describe("workgroup definition", () => {
+	const group: any = piWorkgroup();
+
+	test("is the mirror shape: chat root, diff and review peers", () => {
+		assert.equal(group.uniqueIdentifier, WORKGROUP_ID);
+		assert.deepEqual(group.sessions.map((s: any) => s.displayName), ["Chat", "Diff", "Review"]);
+		assert.equal((group.sessions[0] as any).kind.kind, "root");
+		assert.deepEqual(group.sessions.slice(1).map((s: any) => s.kind.kind), ["peer", "peer"]);
+		assert.deepEqual(group.sessions.slice(1).map((s: any) => s.parentID), [
+			`${WORKGROUP_ID}.main`,
+			`${WORKGROUP_ID}.main`,
+		]);
+	});
+
+	test("copies iTerm2's generic diff mode verbatim", () => {
+		const diff: any = group.sessions[1];
+		assert.equal(diff.mode, "diff");
+		assert.equal(diff.command, "git difftool -y -x vimdiff \\(gitBase)");
+		assert.equal(diff.perFileCommand, "git difftool -y -x vimdiff \\(gitBase) -- \\(file)");
+	});
+
+	test("review is a plain session, not Claude's codeReview mode", () => {
+		const review: any = group.sessions[2];
+		assert.equal(review.mode, "regular");
+		assert.equal(review.command, 'pi "review the uncommitted changes"');
+		assert.ok(!review.toolbarItems.map((t: any) => t.kind).includes("codeReviewModelSelector"));
+	});
+
+	test("carries no Claude-only toolbar items", () => {
+		const kinds = group.sessions.flatMap((s: any) => s.toolbarItems.map((t: any) => t.kind));
+		assert.ok(!kinds.includes("autoRequestReviewWhenIdle"));
+		assert.ok(!kinds.includes("autoSendClippingsWhenIdle"));
+		assert.ok(!kinds.includes("navigation"));
+	});
+
+	test("honours a custom review command", () => {
+		assert.equal((piWorkgroup({ reviewCommand: "pi /review" }).sessions[2] as any).command, "pi /review");
+	});
+});
+
+describe("triggers", () => {
+	test("the pair matches iTerm2's own encoding", () => {
+		const [enter, exit] = piTriggerPair();
+		assert.partialDeepStrictEqual(enter, {
+			action: ENTER_ACTION,
+			matchType: 113,
+			parameter: WORKGROUP_ID,
+			eventParams: { jobName: JOB_NAME },
+			disabled: 0,
+		});
+		assert.partialDeepStrictEqual(exit, {
+			action: EXIT_ACTION,
+			matchType: 114,
+			parameter: "",
+			eventParams: { jobName: JOB_NAME, leaderOnly: 1 },
+		});
+	});
+
+	test("recognises only pi workgroup triggers", () => {
+		const claude = { action: ENTER_ACTION, eventParams: { jobName: "claude" } };
+		const other = { action: "BellTrigger", eventParams: { jobName: JOB_NAME } };
+		assert.equal(isPiTrigger(piTriggerPair()[0]), true);
+		assert.equal(isPiTrigger(claude), false);
+		assert.equal(isPiTrigger(other), false);
+		assert.equal(isPiTrigger(null), false);
+		assert.equal(isPiTrigger("nonsense"), false);
+	});
+
+	test("installs in place of an existing pair, never duplicating", () => {
+		const claude = [{ action: ENTER_ACTION, eventParams: { jobName: "claude" } }];
+		const once = mergeTriggers(claude);
+		const twice = mergeTriggers(once);
+		assert.equal(once.length, 3);
+		assert.equal(twice.length, 3);
+		assert.equal(deepEqual(once, twice), true);
+		assert.deepEqual(once[0], claude[0]);
+	});
+
+	test("appends when none exist", () => {
+		assert.equal(mergeTriggers([]).length, 2);
+	});
+});
+
+describe("workgroup blob", () => {
+	test("round-trips through the data blob", () => {
+		const list = [piWorkgroup()];
+		const decoded = decodeWorkgroups({ Workgroups: encodeWorkgroups(list) });
+		assert.equal(decoded.error, null);
+		assert.equal(deepEqual(decoded.list, list), true);
+	});
+
+	test("treats a missing key as empty", () => {
+		assert.deepEqual(decodeWorkgroups({}), { list: [], error: null });
+	});
+
+	test("reports malformed content instead of clobbering it", () => {
+		assert.equal(decodeWorkgroups({ Workgroups: new Uint8Array() }).error, null);
+		assert.ok(decodeWorkgroups({ Workgroups: new TextEncoder().encode("nope") }).error?.includes("not valid JSON"));
+		assert.ok(decodeWorkgroups({ Workgroups: new TextEncoder().encode('{"a":1}') }).error?.includes("not an array"));
+		assert.ok(decodeWorkgroups({ Workgroups: "string" }).error?.includes("expected data"));
+	});
+});
+
+function fixture() {
+	return {
+		ToolbeltTools: ["Jobs"],
+		Workgroups: encodeWorkgroups([
+			{ uniqueIdentifier: "builtin.claudeCode", name: "Claude Code", sessions: [] },
+		]),
+		"New Bookmarks": [
+			{
+				Name: "Default",
+				Guid: "GUID-A",
+				Triggers: [{ action: ENTER_ACTION, eventParams: { jobName: "claude" } }],
+			},
+			{ Name: "Hotkey Window", Guid: "GUID-B", Triggers: [] },
+			{ Guid: "GUID-C" },
+		],
+	};
+}
+
+describe("profiles", () => {
+	test("names every profile, even unnamed ones, and keeps iTerm2 order", () => {
+		const list = profiles(fixture());
+		assert.deepEqual(list.map((p: any) => p.name), ["Default", "Hotkey Window", "Profile 3"]);
+		assert.deepEqual(list.map((p: any) => p.index), [0, 1, 2]);
+	});
+
+	test("survives a prefs tree without profiles", () => {
+		assert.deepEqual(profiles({}), []);
+	});
+});
+
+describe("planInstall", () => {
+	test("on a fresh domain it changes all three things", () => {
+		const prefs = { "New Bookmarks": [{ Name: "Default", Guid: "G1" }] };
+		const { next, steps } = planInstall(prefs);
+		assert.equal(steps.every((s: any) => s.changed), true);
+		assert.deepEqual(next.ToolbeltTools, ["Session Status"]);
+		assert.deepEqual(decodeWorkgroups(next).list.map((w: any) => w.uniqueIdentifier), [WORKGROUP_ID]);
+		assert.equal(next["New Bookmarks"][0].Triggers.length, 2);
+	});
+
+	test("keeps existing toolbelt tools and other workgroups", () => {
+		const { next } = planInstall(fixture());
+		assert.deepEqual(next.ToolbeltTools, ["Jobs", "Session Status"]);
+		assert.deepEqual(decodeWorkgroups(next).list.map((w: any) => w.uniqueIdentifier), [
+			"builtin.claudeCode",
+			WORKGROUP_ID,
+		]);
+	});
+
+	test("is stable: replanning its own output changes nothing", () => {
+		const first = planInstall(fixture());
+		const second = planInstall(first.next);
+		assert.equal(second.steps.every((s: any) => !s.changed), true);
+		assert.equal(deepEqual(first.next, second.next), true);
+	});
+
+	test("does not mutate its input", () => {
+		const prefs = fixture();
+		const before = structuredClone(prefs);
+		planInstall(prefs);
+		assert.equal(deepEqual(prefs, before), true);
+	});
+
+	test("limits triggers to the selected profiles", () => {
+		const { next, steps } = planInstall(fixture(), { profileGuids: ["GUID-B"] });
+		assert.equal(next["New Bookmarks"][0].Triggers.length, 1);
+		assert.equal(next["New Bookmarks"][1].Triggers.length, 2);
+		assert.deepEqual(steps.find((s: any) => s.id === "triggers")?.details, ["Hotkey Window: add enter + exit triggers (jobName=pi)"]);
+	});
+
+	test("writes nothing when no profile is selected", () => {
+		const { next } = planInstall(fixture(), { profileGuids: [] });
+		assert.deepEqual(next["New Bookmarks"][1].Triggers, []);
+	});
+
+	test("blocks instead of overwriting unreadable workgroups", () => {
+		const prefs = { ...fixture(), Workgroups: new TextEncoder().encode("{broken") };
+		const { next, steps } = planInstall(prefs);
+		const workgroup = steps.find((s: any) => s.id === "workgroup");
+		assert.ok(workgroup?.blocked);
+		assert.equal(deepEqual(next.Workgroups, prefs.Workgroups), true);
+	});
+
+	test("can skip the workgroup entirely", () => {
+		const { steps } = planInstall(fixture(), { workgroup: false });
+		assert.equal(steps.find((s: any) => s.id === "workgroup")?.changed, false);
+	});
+});
+
+describe("isInstalled", () => {
+	test("reports nothing installed on an empty tree", () => {
+		const state = isInstalled({});
+		assert.partialDeepStrictEqual(state, { toolbelt: false, workgroup: false, complete: false });
+		assert.deepEqual(state.profilesWithTriggers, []);
+	});
+
+	test("reports a complete install", () => {
+		const { next } = planInstall(fixture());
+		assert.equal(isInstalled(next).complete, true);
+		assert.deepEqual(isInstalled(next).profilesWithTriggers, ["Default", "Hotkey Window", "Profile 3"]);
+	});
+});

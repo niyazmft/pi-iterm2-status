@@ -28,6 +28,19 @@ pi install git:github.com/<you>/pi-iterm2-status
 pi --no-extensions -e /path/to/pi-iterm2-status     # try without installing
 ```
 
+### Setup (workgroup, toolbelt, triggers)
+
+```bash
+npx pi-iterm2-status setup          # prints every change it would make
+npx pi-iterm2-status setup --apply  # writes them
+```
+
+Adds a **Pi** workgroup (Chat / Diff / Review), enables the Session Status tool,
+and installs enter/exit triggers so the workgroup opens when `pi` starts. Plans
+first, writes only with `--apply`, and backs up your preferences before the first
+change. `npx pi-iterm2-status status` shows what is installed. Needs Python API
+for none of this — see `docs/setup.md`.
+
 Enable the sidebar once, if you have not already:
 **View > Toolbelt > Show Toolbelt**, then **View > Toolbelt > Session Status**.
 
@@ -142,13 +155,17 @@ compact, or continue with queued messages, so it is not used.
 ## Verification
 
 ```bash
-bun install
-bun run typecheck     # strict tsc, no emit
-bun test              # 39 unit tests, no iTerm2 needed
-bun run verify        # live: drives real events, asserts it2 get-status
+npm install
+npm run typecheck     # strict tsc, no emit
+npm test              # 72 unit tests on node:test, no iTerm2 needed
+npm run verify        # live: drives real events, asserts it2 get-status
 ```
 
-`bun run verify` must run inside iTerm2; it temporarily flips the tab's status and
+Development needs **Node 22.18+** — `node --test` runs the TypeScript tests
+directly via built-in type stripping, so there is no build step and no test
+framework dependency.
+
+`npm run verify` must run inside iTerm2; it temporarily flips the tab's status and
 clears it at the end. From a plain shell it exercises the `hook` or `it2` layer —
 the `osc` layer is covered byte-exactly by the unit tests.
 
@@ -159,10 +176,18 @@ extensions/pi-iterm2-status/
   core.ts         pure logic: state machine, escape sequences, detail, config
   transports.ts   the three layers, the probe, it2 discovery, session targeting
   index.ts        Pi event wiring, coalescing, commands
+cli/
+  bplist.mjs      binary plist reader/writer (lossless prefs I/O)
+  prefs.mjs       defaults export/import, backup, verify, rollback
+  plan.mjs        pure installer planning: workgroup, triggers, toolbelt
+  equal.mjs       structural equality for plist values
+  main.mjs        setup / status / profiles
 test/
+  cli.test.ts         CLI tests (bplist, plan, triggers)
   core.test.ts        pure-logic tests
   transports.test.ts  layer tests with a fake runner
   live-verify.ts      manual run against real iTerm2
+docs/setup.md     installer design, empirical findings, decisions
 plan.md           roadmap, empirical findings, and what cannot be done
 CHANGELOG.md
 ```

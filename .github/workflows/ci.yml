@@ -10,9 +10,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
         with:
-          bun-version: latest
-      - run: bun install
-      - run: bun run typecheck
-      - run: bun test
+          # TypeScript type stripping in `node --test` is unflagged from 22.18.
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: CLI smoke (macOS `defaults` is unavailable on Linux)
+        run: node cli/main.mjs --help
