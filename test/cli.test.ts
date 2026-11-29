@@ -23,6 +23,7 @@ import {
 	profiles,
 } from "../cli/plan.mjs";
 import { clearPending, readLastRun, readPending, stagePending, writeLastRun } from "../cli/relaunch.mjs";
+import { profileChoices, summarize } from "../cli/summary.mjs";
 
 describe("bplist", () => {
 	test("round-trips every type iTerm2 stores", () => {
@@ -403,5 +404,64 @@ describe("relaunch staging", () => {
 			else process.env.PI_ITERM2_STATUS_HOME = previous;
 			rmSync(dir, { recursive: true, force: true });
 		}
+	});
+});
+
+describe("summary", () => {
+	const plan = {
+		steps: [
+			{ id: "toolbelt", title: "Session Status tool", changed: false, details: ["already enabled in the toolbelt"] },
+			{ id: "workgroup", title: "Pi workgroup", changed: true, details: ['append workgroup "Pi": Chat / Diff / Review'] },
+			{ id: "triggers", title: "Auto-enter triggers", changed: true, details: ["Default: add enter + exit triggers"] },
+		],
+	};
+
+	test("separates what changes from what is already in place", () => {
+		const summary = summarize(plan);
+		assert.deepEqual(
+			summary.changes.map((c: any) => c.id),
+			["workgroup", "triggers"],
+		);
+		assert.deepEqual(
+			summary.unchanged.map((c: any) => c.id),
+			["toolbelt"],
+		);
+		assert.equal(summary.hasChanges, true);
+	});
+
+	test("numbers the changes in plan order, in the same order a person reads", () => {
+		const text = summarize(plan).lines.join("\n");
+		assert.ok(text.includes("This will change:"));
+		assert.ok(text.indexOf("1. Pi workgroup") < text.indexOf("2. Auto-enter triggers"));
+		assert.ok(text.includes("Already in place:"));
+		assert.ok(text.indexOf("This will change:") < text.indexOf("Already in place:"));
+	});
+
+	test("says nothing about changes when there are none", () => {
+		const summary = summarize({ steps: [{ id: "a", title: "A", changed: false, details: [] }] });
+		assert.equal(summary.hasChanges, false);
+		assert.ok(!summary.lines.join("\n").includes("This will change:"));
+	});
+
+	test("marks a blocked step as blocking, not as a change", () => {
+		const summary = summarize({
+			steps: [{ id: "workgroup", title: "Pi workgroup", changed: false, details: ["cannot read"], blocked: "bad json" }],
+		});
+		assert.equal(summary.changes[0]!.kind, "blocked");
+		assert.equal(summary.hasChanges, true);
+	});
+
+	test("profile rows say which profiles already carry our triggers", () => {
+		const list = [
+			{ index: 0, name: "Default", guid: "G1", triggers: [{ action: "iTermEnterWorkgroupTrigger", eventParams: { jobName: "pi" } }] },
+			{ index: 1, name: "Work", guid: "G2", triggers: [] },
+		];
+		const choices = profileChoices(list, isPiTrigger);
+		assert.deepEqual(
+			choices.map((c: any) => c.label),
+			["Default", "Work"],
+		);
+		assert.equal(choices[0]!.note, "already has pi triggers");
+		assert.equal(choices[1]!.note, "");
 	});
 });

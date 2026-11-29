@@ -2,18 +2,22 @@
 /**
  * `pi-iterm2-status` — installer CLI for the Pi iTerm2 integration.
  *
- * Reads iTerm2's preferences, computes what would change, and only writes when
- * told to. Default is a dry run: printing the diff is the safe way to discover
- * that our assumptions about a user's iTerm2 are wrong.
+ * Three ways to run it:
+ *   - plain `setup`           guided: summary, one yes/no, profile picker, then apply
+ *   - `setup --relaunch`      non-interactive: apply, closing iTerm2 if needed
+ *   - `setup --apply`         write now, without closing iTerm2 (may lose triggers)
+ * Nothing is written without either a "yes" or an explicit flag.
  *
- * `--relaunch` is the reliable path and the recommended one. It stages the work,
- * starts a detached worker, and asks iTerm2 to quit; the worker applies while
- * iTerm2 is closed and reopens it. That is not ceremony: iTerm2 reads workgroups
- * only at launch and rewrites a profile's triggers from memory whenever it saves
- * preferences, both observed on a real machine (docs/setup.md §6).
+ * Ordering matters more than it looks: iTerm2 reads workgroups only at launch and
+ * rewrites a profile's triggers from memory whenever it saves preferences, so
+ * changes must be applied while it is closed. See docs/setup.md §6.
  */
 
 import { applySetup, applyUninstall } from "./apply.mjs";
+import { prefsDomain, readPrefs, readRecord, supportDir } from "./prefs.mjs";
+import { isInstalled, isPiTrigger, planInstall, planUninstall, profiles, WORKGROUP_NAME } from "./plan.mjs";
+import { profileChoices, summarize, WILL_NOT_TOUCH } from "./summary.mjs";
+import { bold, confirm, dim, green, interactive, multiSelect, note, red, yellow } from "./ui.mjs";
 import {
 	isItermRunning,
 	quitIterm,
@@ -23,40 +27,30 @@ import {
 	spawnWorker,
 	stagePending,
 } from "./relaunch.mjs";
-import { prefsDomain, readPrefs, readRecord, supportDir } from "./prefs.mjs";
-import { isInstalled, planInstall, planUninstall, profiles, WORKGROUP_NAME } from "./plan.mjs";
-
-const tty = process.stdout.isTTY === true;
-const paint = (code) => (/** @type {string} */ text) => (tty ? `\x1b[${code}m${text}\x1b[0m` : text);
-const bold = paint("1");
-const dim = paint("2");
-const red = paint("31");
-const green = paint("32");
-const yellow = paint("33");
-const cyan = paint("36");
 
 const USAGE = `${bold("pi-iterm2-status")} — iTerm2 integration for the Pi coding agent
 
 ${bold("Usage")}
-  npx pi-iterm2-status setup [options]      plan the install (writes only when told)
-  npx pi-iterm2-status uninstall [options]  reverse it (writes only when told)
+  npx pi-iterm2-status setup [options]      guided install
+  npx pi-iterm2-status uninstall [options]  reverse it
   npx pi-iterm2-status status               what is currently installed
   npx pi-iterm2-status profiles             list profiles and their trigger state
 
 ${bold("Options")}
-  --relaunch               recommend: quit iTerm2, apply while it is closed, reopen it
-  --apply                  write now, without closing iTerm2 (works, but triggers may be lost)
+  --relaunch               apply without asking, closing iTerm2 if needed (recommended)
+  --apply                  write now, without closing iTerm2 (triggers may be lost)
+  --yes                    accept every default, ask nothing
   --profiles all|none|1,2  profiles for the auto-enter triggers (default: all)
   --review-command CMD     command the Review pane runs
   --json                   machine-readable output
   --advanced               also enable the Python API and the hook transport (not yet implemented)
   -h, --help               this text
 
-${bold("Why --relaunch")}
+${bold("Why iTerm2 may need to close")}
   iTerm2 reads workgroups only when it starts, and rewrites a profile's triggers
   from memory whenever it saves preferences. Changes made while it runs are
-  therefore invisible until a restart, and profile triggers are silently undone.
-  --relaunch avoids both by applying while iTerm2 is closed.
+  invisible until a restart, and profile triggers are silently undone. The
+  installer therefore applies them while iTerm2 is closed.
 
 ${bold("Notes")}
   Preferences are read with \`defaults export\` and written with \`defaults import\`
@@ -73,6 +67,7 @@ function parseArgs(argv) {
 		if (arg === "-h" || arg === "--help") out.flags.help = true;
 		else if (arg === "--apply") out.flags.apply = true;
 		else if (arg === "--relaunch") out.flags.relaunch = true;
+		else if (arg === "--yes" || arg === "-y") out.flags.yes = true;
 		else if (arg === "--json") out.flags.json = true;
 		else if (arg === "--advanced") out.flags.advanced = true;
 		else if (arg.startsWith("--profiles=")) out.flags.profiles = arg.slice("--profiles=".length);
@@ -118,8 +113,7 @@ function printProfiles(list) {
 		);
 		const pi = ours.some((t) => t?.eventParams?.jobName === "pi");
 		const claude = ours.some((t) => t?.eventParams?.jobName === "claude");
-		const marks = [pi ? green("pi") : dim("pi"), claude ? cyan("claude") : dim("claude")];
-		console.log(`  ${String(profile.index + 1).padStart(2)}. ${profile.name.padEnd(24)} ${marks.join(" ")}`);
+		console.log(`  ${String(profile.index + 1).padStart(2)}. ${profile.name.padEnd(24)} ${pi ? green("pi") : dim("pi")} ${claude ? green("claude") : dim("claude")}`);
 	}
 }
 
@@ -132,43 +126,35 @@ function printPlan(plan) {
 	}
 }
 
-/** Stage, hand off to the detached worker, then quit iTerm2. */
-async function relaunch(action, domain, options) {
-	await stagePending({ action, domain, options });
-	const pid = spawnWorker();
-	console.log(dim(`Staged for ${domain}; worker pid ${pid}.`));
-	console.log();
-	console.log(bold("iTerm2 will now close."));
-	console.log("  The changes are applied while it is closed, then it reopens by itself.");
-	if (process.env.TERM_PROGRAM === "iTerm.app") {
-		console.log(dim("  This terminal session ends with it."));
-	}
-	console.log(dim(`  Log: ${relaunchLogPath()}`));
-	console.log();
-	if (!(await isItermRunning())) {
-		console.log(yellow("iTerm2 does not look like it is running, so the worker will apply immediately."));
-	}
-	await quitIterm();
-	return 0;
-}
-
 /**
  * Apply without any restart dance, for when iTerm2 is already closed.
  * Asking a closed app to quit would launch it first, which is why `--relaunch`
  * must not go down the staging path in this case.
  */
 async function applyNow(action, options) {
-	console.log(green("iTerm2 is not running, so nothing can overwrite this."));
-	console.log(dim("Applying directly; iTerm2 will read it the next time it starts."));
-	console.log();
 	const result =
 		action === "uninstall"
 			? await applyUninstall({ domain: prefsDomain() })
 			: await applySetup({ domain: prefsDomain(), options });
-	console.log(green(result.changed ? "Preferences written and verified." : "Nothing to change."));
+	console.log();
+	console.log(green(result.changed ? "Done — preferences written and verified." : "Nothing to change."));
 	if (result.backup) console.log(dim(`Backup: ${result.backup}`));
 	if (action === "setup") nextSteps();
 	else console.log(dim("The extension itself is removed separately: pi uninstall pi-iterm2-status"));
+	return 0;
+}
+
+/** Stage, hand off to the detached worker, then quit iTerm2. */
+async function relaunch(action, domain, options) {
+	await stagePending({ action, domain, options });
+	const pid = spawnWorker();
+	console.log();
+	console.log(bold("iTerm2 will close now."));
+	console.log("  The changes are applied while it is closed, then it reopens by itself.");
+	if (process.env.TERM_PROGRAM === "iTerm.app") console.log(dim("  This terminal session ends with it."));
+	console.log(dim(`  Worker pid ${pid}. Log: ${relaunchLogPath()}`));
+	console.log(dim("  Afterwards: npx pi-iterm2-status status"));
+	await quitIterm();
 	return 0;
 }
 
@@ -177,8 +163,75 @@ function nextSteps() {
 	console.log(bold("Next"));
 	console.log("  • Press ⌘⇧B (or View > Toolbelt > Show Toolbelt, then Session Status).");
 	console.log(`  • Enter the workgroup with Shell > Workgroups > ${WORKGROUP_NAME}.`);
-	console.log(dim("  • Restart iTerm2 if the workgroup is not in that menu yet — that is what"));
-	console.log(dim("    --relaunch exists to automate."));
+	console.log(dim("  • Run `pi` in a profile you picked: the workgroup opens and closes with it."));
+}
+
+/** The guided path: summary, one yes/no, a picker, then apply. */
+async function guided(command, prefs, list, plan, options) {
+	const action = command === "uninstall" ? "uninstall" : "setup";
+	console.log(`${bold(action === "setup" ? "Install the iTerm2 integration for Pi" : "Remove the iTerm2 integration for Pi")}   ${dim(prefsDomain())}`);
+	console.log();
+
+	const summary = summarize(plan);
+	for (const line of summary.lines) console.log(line);
+	console.log();
+	console.log(dim(WILL_NOT_TOUCH));
+	console.log(dim(`A backup of your preferences is written first, under ${supportDir()}/backups`));
+	console.log();
+
+	if (!(await confirm("Continue?"))) {
+		console.log(dim("Nothing was changed."));
+		return 0;
+	}
+
+	let chosen = options;
+	if (action === "setup") {
+		const triggersStep = plan.steps.find((step) => step.id === "triggers");
+		if (triggersStep?.changed && options.profileGuids === null) {
+			console.log();
+			const picked = await multiSelect({
+				title: "Auto-enter the Pi workgroup in these profiles:",
+				items: profileChoices(list, isPiTrigger).map((choice) => ({
+					label: choice.label,
+					note: choice.note,
+				})),
+				hint: "space toggles · a all · enter accepts · q skips this step",
+				allChecked: true,
+			});
+			// null means "skip": install no triggers at all, rather than guessing.
+			const guids = picked === null ? [] : picked.map((index) => list[index].guid);
+			chosen = { ...options, profileGuids: guids };
+			const replanned = planInstall(prefs, chosen);
+			const triggers = replanned.steps.find((step) => step.id === "triggers");
+			console.log(dim(`  ${triggers ? triggers.details.join("; ") : "no triggers"}`));
+			plan = replanned;
+		}
+	}
+
+	if (!plan.steps.some((step) => step.changed)) {
+		console.log(green("Nothing left to change."));
+		return 0;
+	}
+
+	if (await isItermRunning()) {
+		console.log();
+		const close = await confirm(
+			action === "setup"
+				? "iTerm2 is running. Close it now, apply the change, and reopen it?"
+				: "iTerm2 is running. Close it now, apply the change, and reopen it?",
+		);
+		if (close) return relaunch(action, prefsDomain(), action === "setup" ? chosen : undefined);
+		console.log();
+		note([
+			"Applying while iTerm2 runs.",
+			action === "setup"
+				? "The workgroup will not appear until iTerm2 restarts, and the triggers may be lost"
+				: "iTerm2 may restore what is being removed when it next saves preferences",
+			"the next time iTerm2 saves preferences. Re-run with --relaunch to avoid that.",
+		]);
+	}
+
+	return applyNow(action, action === "setup" ? chosen : undefined);
 }
 
 async function commandSetup(flags) {
@@ -194,18 +247,8 @@ async function commandSetup(flags) {
 	const reviewCommand = typeof flags.reviewCommand === "string" ? flags.reviewCommand : undefined;
 	const options = { profileGuids, reviewCommand };
 
-	console.log(`${bold("iTerm2 integration for Pi")}   ${dim(`domain ${prefsDomain()}`)}`);
-	console.log();
-	console.log(bold("Profiles"));
-	printProfiles(list);
-	console.log();
-
 	const plan = planInstall(prefs, options);
 	const blocked = plan.steps.find((step) => step.blocked);
-
-	console.log(bold("Plan"));
-	printPlan(plan);
-	console.log();
 
 	if (flags.json) {
 		console.log(JSON.stringify({ domain: prefsDomain(), steps: plan.steps }, null, 2));
@@ -213,8 +256,8 @@ async function commandSetup(flags) {
 	}
 
 	if (blocked) {
-		console.log(red(`Refusing to write: ${blocked.blocked}`));
-		console.log(dim("Nothing was changed."));
+		console.error(red(`Refusing to write: ${blocked.blocked}`));
+		console.error(dim("Nothing was changed."));
 		return 1;
 	}
 
@@ -223,63 +266,80 @@ async function commandSetup(flags) {
 		return 0;
 	}
 
-	if (flags.relaunch) {
-		// Nothing to quit, nothing to clobber: apply now and iTerm2 reads it at launch.
-		if (!(await isItermRunning())) return applyNow("setup", options);
+	const guidedRun = interactive && !flags.apply && !flags.relaunch && !flags.yes;
+	if (guidedRun) return guided("setup", prefs, list, plan, options);
+
+	// Non-interactive: show the plan, then act only when told to.
+	console.log(`${bold("iTerm2 integration for Pi")}   ${dim(prefsDomain())}`);
+	console.log();
+	console.log(bold("Profiles"));
+	printProfiles(list);
+	console.log();
+	console.log(bold("Plan"));
+	printPlan(plan);
+	console.log();
+
+	if (flags.relaunch || flags.yes) {
+		if (!(await isItermRunning())) {
+			console.log(green("iTerm2 is not running, so nothing can overwrite this."));
+			console.log(dim("Applying directly; iTerm2 will read it the next time it starts."));
+			return applyNow("setup", options);
+		}
 		return relaunch("setup", prefsDomain(), options);
 	}
 
 	if (!flags.apply) {
 		console.log(dim("Dry run: nothing was written."));
 		console.log(`Install with: ${bold("npx pi-iterm2-status setup --relaunch")}`);
-		console.log(dim("  (or --apply to write without closing iTerm2, at the cost of losing triggers)"));
 		return 0;
 	}
 
 	if (await isItermRunning()) {
 		console.log(yellow("iTerm2 is running."));
-		console.log("  The workgroup will not appear until iTerm2 restarts, and the triggers written");
-		console.log("  into your profiles are likely to be discarded the next time it saves them.");
-		console.log(`  ${bold("npx pi-iterm2-status setup --relaunch")} avoids both.`);
+		console.log("  The workgroup will not appear until it restarts, and the triggers written into");
+		console.log(`  your profiles are likely to be discarded. ${bold("--relaunch")} avoids both.`);
 		console.log();
 	}
-
-	const result = await applySetup({ domain: prefsDomain(), options });
-	console.log(green(result.changed ? "Preferences written and verified." : "Nothing to change."));
-	if (result.backup) console.log(dim(`Backup: ${result.backup}`));
-	nextSteps();
-	return 0;
+	return applyNow("setup", options);
 }
 
 async function commandUninstall(flags) {
 	const prefs = await readPrefs();
 	const record = await readRecord();
+	const list = profiles(prefs);
 	const plan = planUninstall(prefs, record);
 	const blocked = plan.steps.find((step) => step.blocked);
-
-	console.log(`${bold("Uninstall the iTerm2 integration for Pi")}   ${dim(`domain ${prefsDomain()}`)}`);
-	console.log();
-
-	console.log(bold("Plan"));
-	printPlan(plan);
-	console.log();
 
 	if (flags.json) {
 		console.log(JSON.stringify({ domain: prefsDomain(), steps: plan.steps }, null, 2));
 		return 0;
 	}
+
 	if (blocked) {
-		console.log(red(`Refusing to write: ${blocked.blocked}`));
-		console.log(dim("Nothing was changed."));
+		console.error(red(`Refusing to write: ${blocked.blocked}`));
+		console.error(dim("Nothing was changed."));
 		return 1;
 	}
+
 	if (plan.steps.every((step) => !step.changed)) {
 		console.log(green("Nothing to remove."));
 		return 0;
 	}
 
-	if (flags.relaunch) {
-		if (!(await isItermRunning())) return applyNow("uninstall");
+	const guidedRun = interactive && !flags.apply && !flags.relaunch && !flags.yes;
+	if (guidedRun) return guided("uninstall", prefs, list, plan, { profileGuids: null });
+
+	console.log(`${bold("Uninstall the iTerm2 integration for Pi")}   ${dim(prefsDomain())}`);
+	console.log();
+	console.log(bold("Plan"));
+	printPlan(plan);
+	console.log();
+
+	if (flags.relaunch || flags.yes) {
+		if (!(await isItermRunning())) {
+			console.log(green("iTerm2 is not running, so nothing can overwrite this."));
+			return applyNow("uninstall");
+		}
 		return relaunch("uninstall", prefsDomain(), undefined);
 	}
 
@@ -288,18 +348,7 @@ async function commandUninstall(flags) {
 		console.log(`Remove with: ${bold("npx pi-iterm2-status uninstall --relaunch")}`);
 		return 0;
 	}
-
-	if (await isItermRunning()) {
-		console.log(yellow("iTerm2 is running; the removal may be undone by its next preferences save."));
-		console.log(`  ${bold("npx pi-iterm2-status uninstall --relaunch")} avoids that.`);
-		console.log();
-	}
-
-	const result = await applyUninstall({ domain: prefsDomain() });
-	console.log(green(result.changed ? "Preferences written and verified." : "Nothing to remove."));
-	if (result.backup) console.log(dim(`Backup kept at: ${result.backup}`));
-	console.log(dim("The extension itself is removed separately: pi uninstall pi-iterm2-status"));
-	return 0;
+	return applyNow("uninstall");
 }
 
 async function commandStatus() {
@@ -330,15 +379,14 @@ async function commandStatus() {
 	if (lastRun) {
 		console.log();
 		console.log(bold("Last run"));
-		const when = dim(lastRun.at ?? "");
-		console.log(`  ${lastRun.ok ? green("ok") : red("failed")}  ${lastRun.action ?? "setup"}  ${when}`);
+		console.log(`  ${lastRun.ok ? green("ok") : red("failed")}  ${lastRun.action ?? "setup"}  ${dim(lastRun.at ?? "")}`);
 		if (lastRun.message) console.log(`  ${dim(lastRun.message)}`);
 		if (lastRun.backup) console.log(`  ${dim(`backup: ${lastRun.backup}`)}`);
 	}
 
 	console.log();
 	if (state.complete) console.log(green("Complete."));
-	else console.log(yellow("Incomplete — run: npx pi-iterm2-status setup --relaunch"));
+	else console.log(yellow("Incomplete — run: npx pi-iterm2-status setup"));
 	return 0;
 }
 

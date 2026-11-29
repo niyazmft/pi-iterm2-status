@@ -8,6 +8,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Guided install.** In a terminal, `setup` / `uninstall` now show a summary of
+  every change, ask a single yes/no, offer a checkbox list of profiles for the
+  auto-enter triggers (`space`, `a`, `enter`, `q` to skip), re-plan from what was
+  ticked, and finally ask whether to close iTerm2 so the change is applied while it
+  is shut. Without a TTY nothing prompts: the plan is printed and `--relaunch`,
+  `--yes` or `--apply` is required. Verified by driving the flow through a real
+  pseudo-terminal, including the relaunch branch.
+- `--yes` accepts every default.
+
 - **`--relaunch`**: the reliable way to install. Stages the work, starts a detached
   worker, asks iTerm2 to quit, applies while it is closed, then reopens it.
   Measured first: iTerm2 reads workgroups only at launch, and rewrites a profile's

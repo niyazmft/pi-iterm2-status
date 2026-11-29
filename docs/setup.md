@@ -5,9 +5,9 @@ guided flow is designed, not built.** Six decisions were made with the owner;
 this file is the contract for the installer work. What exists today is
 `cli/bplist.mjs`, `cli/equal.mjs`, `cli/prefs.mjs`, `cli/plan.mjs` and
 `cli/main.mjs` — `setup`, `uninstall`, `status`, `profiles`, each writing only
-with `--apply` — covered by `test/cli.test.ts`. Still missing: the interactive
-pickers, the summary/confirm flow, the extension-install step, `--advanced`
-and `verify`. `--relaunch` exists and is the recommended path (§6).
+with `--apply` — covered by `test/cli.test.ts`. Implemented: the guided
+flow (`cli/ui.mjs`, `cli/summary.mjs`), `--relaunch` (§6), install and uninstall.
+Still missing: the extension-install step, `--advanced` and `verify`.
 
 Verified end to end, both on a throwaway domain seeded from real preferences and
 on the authoring machine's real preferences:
@@ -18,7 +18,10 @@ on the authoring machine's real preferences:
   cycle** (4 pi + 4 claude triggers still present after iTerm2 quit) — the same
   cycle that silently erased them when they were written while it ran;
 - `--relaunch` was exercised for real, in both directions: iTerm2 quit, the worker
-  applied while it was closed, and iTerm2 reopened with the change in place.
+  applied while it was closed, and iTerm2 reopened with the change in place;
+- the guided flow was driven through a real pseudo-terminal: summary, one yes/no,
+  the profile picker (space toggles, enter accepts, `q` skips), the re-plan from
+  the selection, the "close iTerm2 now?" confirm, and the detached hand-off.
 
 ---
 
@@ -105,6 +108,13 @@ copied verbatim.
 ---
 
 ## 3. What `setup` does, in order
+
+In a terminal, `setup` is **guided**: it lists every change, asks one yes/no, asks
+which profiles should auto-enter the workgroup, and only then writes. With no TTY
+(scripts, CI, `pi` itself) it never prompts: it prints the plan and writes only if
+`--relaunch`, `--yes` or `--apply` was passed. The logic lives in
+`cli/summary.mjs` (pure, tested) and `cli/ui.mjs` (raw-mode keys, degrades to the
+safe default).
 
 Summary-first, like iTerm2: every change is listed up front with an explicit
 `[y/N]` before anything is written.
@@ -288,6 +298,9 @@ closed is the only ordering that is correct rather than merely observed.
 | write while iTerm2 is closed, then launch and quit it | **triggers survive** (4 pi, 4 claude), workgroup present |
 | `setup --relaunch` and `uninstall --relaunch` with iTerm2 running | iTerm2 quit, worker applied while closed, iTerm2 reopened with the change |
 | `--relaunch` when iTerm2 is already closed | applies directly; never launches iTerm2 just to quit it |
+| guided run, iTerm2 closed | asks the summary question and the picker, then applies; never shows a close prompt |
+| guided run, iTerm2 running, "close it now?" = yes | stages, quits iTerm2, worker applies, iTerm2 reopens |
+| guided run, picker left partly ticked | only the ticked profiles get triggers |
 | iTerm2 refuses to quit | worker writes nothing, records `ok: false`, clears the staged work |
 
 ## 7. Changes to the extension itself
