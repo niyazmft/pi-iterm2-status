@@ -15,7 +15,7 @@ Node 26.13.1):
 | Check | Command | Result |
 |---|---|---|
 | Typecheck | `npm run typecheck` | 0 errors (strict, `noUncheckedIndexedAccess`, `noUnusedLocals`) |
-| Unit tests | `npm test` | 39 pass / 0 fail, 98 assertions (before the installer; 72 now) |
+| Unit tests | `npm test` | 100 pass / 0 fail (39 extension, 61 installer) |
 | Live verification | `npm run verify` | all checks pass, on the **`hook`** layer, against a real iTerm2 session |
 
 The live run observed this exact sequence from iTerm2's own
@@ -36,9 +36,11 @@ session_shutdown       status=idle     detail=null
 
 1. `npm install && npm run typecheck && npm test` — should be green.
 2. Inside iTerm2 with the Python API enabled: `npm run verify`.
-3. **Publish is not done.** `npm whoami` was unauthenticated on the authoring
-   machine, and `package.json` has no `repository`/`homepage` yet. See §8.
-4. There is **no git remote**; the repo has a single initial commit.
+3. **Published** as `pi-iterm2-status@0.1.0` on npm (`latest`), from
+   github.com/niyazmft/pi-iterm2-status. The first publish went through npm's
+   new-package review, which reserved the name with a `0.0.0-stage` placeholder
+   before `0.1.0` appeared; that placeholder is still listed and can be deprecated.
+4. The repo has an `origin` remote and CI runs on GitHub via `npm ci`.
 
 ### Environment facts worth knowing
 

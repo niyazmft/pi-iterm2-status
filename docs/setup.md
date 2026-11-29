@@ -8,7 +8,8 @@ this file is the contract for the installer work. What exists today is
 with `--apply` — covered by `test/cli.test.ts`. Implemented: the guided flow
 (`cli/ui.mjs`, `cli/summary.mjs`), `--relaunch` (§6), install and uninstall, the
 Pi-extension install step (`cli/pi.mjs`) and `--advanced` (the Python API).
-Still missing: `verify` (a live end-to-end check) and publishing.
+Published as `pi-iterm2-status@0.1.0`. The only piece not built is `verify`, a
+single live end-to-end check.
 
 Verified end to end, both on a throwaway domain seeded from real preferences and
 on the authoring machine's real preferences:
