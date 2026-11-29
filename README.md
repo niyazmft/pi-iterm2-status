@@ -16,7 +16,10 @@ View → Toolbelt → Session Status
   ● pi  done     All checks pass.
 ```
 
-Status works with no configuration. One guided command adds the rest.
+Status works with no configuration. One guided command adds the rest. The design
+follows iTerm2's own [Claude Code integration](https://iterm2.com/claude-code-integration.html):
+the same session status, the same workgroup shape and the same auto-enter triggers —
+for Pi instead of Claude.
 
 ## Features
 

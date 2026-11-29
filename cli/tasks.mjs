@@ -31,7 +31,10 @@ async function applyNow(action, options) {
 		console.log(dim(`  Install it yourself with: pi install ${result.extension.source}`));
 	}
 	if (action === "setup") nextSteps();
-	else console.log(dim("The extension itself is removed separately: pi uninstall pi-iterm2-status"));
+	else {
+		console.log(dim("The Python API setting is left as it was: other tools may rely on it."));
+		console.log(dim("The extension itself is removed separately: pi uninstall pi-iterm2-status"));
+	}
 	return 0;
 }
 

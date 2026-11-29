@@ -17,6 +17,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   after an hour, because the Python API can be enabled without changing the binary and
   a stale "no" would keep the better layer off indefinitely.
 
+### Changed
+
+- README now says what the design follows: iTerm2's own
+  [Claude Code integration](https://iterm2.com/claude-code-integration.html). A parity
+  table in `docs/setup.md` maps each of its installer steps to ours and names the two
+  differences that are not ours to close — the one-time "want to try it?" banner, and
+  `codeReview` mode.
+- `uninstall` now says it leaves the Python API setting untouched, since other tools
+  may depend on it — the same courtesy iTerm2's own uninstaller extends.
+
 ## [0.1.3] — 2026-11-29
 
 ### Fixed
