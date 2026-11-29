@@ -38,7 +38,9 @@ npx pi-iterm2-status setup --apply  # writes them
 Adds a **Pi** workgroup (Chat / Diff / Review), enables the Session Status tool,
 and installs enter/exit triggers so the workgroup opens when `pi` starts. Plans
 first, writes only with `--apply`, and backs up your preferences before the first
-change. `npx pi-iterm2-status status` shows what is installed. Needs Python API
+change. `npx pi-iterm2-status status` shows what is installed, and
+`npx pi-iterm2-status verify` checks the whole chain — including a real status
+round trip when run from a session inside iTerm2. Needs Python API
 for none of this — see `docs/setup.md`.
 
 Enable the sidebar once, if you have not already:
@@ -109,6 +111,18 @@ setting is on.
 |---|---|
 | `/pi-iterm2-status` | Doctor output: detected layer, why the hook layer is off, `it2` path, target session, ring owner, last state, and iTerm2's live status JSON |
 | `/pi-iterm2-status test` | Cycles `working → waiting → idle` through the live layer, so you can watch the toolbelt change |
+
+## Checking an install
+
+```bash
+npx pi-iterm2-status status   # what is installed: extension, workgroup, triggers, API
+npx pi-iterm2-status verify   # asserts it works, not just that it is configured
+```
+
+`verify` walks every piece and, when it is run from inside an iTerm2 session with
+the Python API on, does a real round trip: it asks iTerm2 for the session status,
+writes a sentinel, reads it back, then restores what was there. From anywhere else
+it says what it skipped and why instead of pretending to have checked.
 
 ## Environment variables
 

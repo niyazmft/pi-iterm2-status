@@ -8,8 +8,8 @@ this file is the contract for the installer work. What exists today is
 with `--apply` — covered by `test/cli.test.ts`. Implemented: the guided flow
 (`cli/ui.mjs`, `cli/summary.mjs`), `--relaunch` (§6), install and uninstall, the
 Pi-extension install step (`cli/pi.mjs`) and `--advanced` (the Python API).
-Published as `pi-iterm2-status@0.1.0`. The only piece not built is `verify`, a
-single live end-to-end check.
+Published as `pi-iterm2-status`. Every piece of this design is implemented,
+including `verify`.
 
 Verified end to end, both on a throwaway domain seeded from real preferences and
 on the authoring machine's real preferences:
@@ -429,7 +429,7 @@ the last line, not done silently.
 | `npx pi-iterm2-status setup --relaunch` | quit iTerm2, apply while closed, reopen (recommended) |
 | `npx pi-iterm2-status setup --yes` | non-interactive; picks all defaults, skips the picker |
 | `npx pi-iterm2-status status` | every step as `done` / `missing` / `stale`, plus the live transport |
-| `npx pi-iterm2-status verify` | emits one `OSC 21337` + `OSC 9;4` in this tab so the user can see it work |
+| `npx pi-iterm2-status verify` | checks every piece, and does a real status round trip when run inside iTerm2 |
 | `npx pi-iterm2-status uninstall [--dry-run]` | reverse |
 
 `status` is the "did it stick" tool: it reads prefs fresh each time and never

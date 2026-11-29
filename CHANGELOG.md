@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] — 2026-11-29
+
+### Added
+
+- **`npx pi-iterm2-status verify`** — one command that checks the whole chain
+  rather than assuming it: extension installed for Pi, Session Status tool,
+  workgroup with its panes, triggers per profile, `it2` present, Python API state,
+  and then a real status round trip when run from a session inside iTerm2 (asks for
+  the status, writes a sentinel, reads it back, restores the previous value).
+  Outside iTerm2 it reports exactly what it skipped and why, and points at
+  `/pi-iterm2-status` inside Pi.
+
 ## [Unreleased]
 
 ### Added

@@ -17,6 +17,7 @@ import { applySetup, applyUninstall } from "./apply.mjs";
 import { prefsDomain, readPrefs, readRecord, supportDir } from "./prefs.mjs";
 import { isInstalled, isPiTrigger, planInstall, planUninstall, profiles, WORKGROUP_NAME } from "./plan.mjs";
 import { packageInfo, readPackages, isInstalled as isExtensionInstalled } from "./pi.mjs";
+import { probeLive, resolveIt2, staticChecks, targetArgs } from "./verify.mjs";
 import { profileChoices, summarize, WILL_NOT_TOUCH } from "./summary.mjs";
 import { bold, confirm, dim, green, interactive, multiSelect, note, red, yellow } from "./ui.mjs";
 import {
@@ -36,6 +37,7 @@ ${bold("Usage")}
   npx pi-iterm2-status setup [options]      guided install
   npx pi-iterm2-status uninstall [options]  reverse it
   npx pi-iterm2-status status               what is currently installed
+  npx pi-iterm2-status verify               check the whole chain, live where possible
   npx pi-iterm2-status profiles             list profiles and their trigger state
 
 ${bold("Options")}
@@ -427,6 +429,62 @@ async function commandStatus() {
 	return 0;
 }
 
+async function commandVerify(flags) {
+	const prefs = await readPrefs();
+	const info = packageInfo();
+	const it2Path = resolveIt2(process.env);
+	const checks = staticChecks({
+		prefs,
+		packages: await readPackages(),
+		extension: info,
+		isExtensionInstalled,
+		it2Path,
+	});
+
+	console.log(`${bold("Verifying the iTerm2 integration for Pi")}   ${dim(prefsDomain())}`);
+	console.log();
+	console.log(bold("Installed"));
+	for (const check of checks) {
+		const mark = check.ok ? (check.info ? yellow("note") : green("ok")) : red("FAIL");
+		console.log(`  ${check.label.padEnd(22)} ${mark.padEnd(6)} ${dim(check.detail)}`);
+	}
+
+	const target = targetArgs(process.env);
+	const canProbe = Boolean(it2Path) && target.length > 0;
+	console.log();
+	console.log(bold("Live"));
+	let live = { status: "skipped", reason: "no iTerm2 session to address from here" };
+	if (!it2Path) {
+		live = { status: "skipped", reason: "it2 not found, so no status can be read or written from here" };
+	} else if (target.length === 0) {
+		live = {
+			status: "skipped",
+			reason: "not running inside iTerm2 ($ITERM_SESSION_ID unset); run `pi` in iTerm2 and use /pi-iterm2-status",
+		};
+	} else {
+		live = await probeLive({ it2Path, target });
+	}
+	const liveMark = live.status === "passed" ? green("ok") : live.status === "skipped" ? yellow("skipped") : red("FAIL");
+	console.log(`  ${"status round trip".padEnd(22)} ${liveMark.padEnd(6)} ${dim(live.reason)}`);
+
+	if (flags.json) {
+		console.log();
+		console.log(JSON.stringify({ domain: prefsDomain(), checks, live, canProbe }, null, 2));
+	}
+
+	const failed = checks.filter((c) => !c.ok).length + (live.status === "failed" ? 1 : 0);
+	console.log();
+	if (failed === 0) {
+		console.log(green(live.status === "passed" ? "All checks passed." : "No problems found (see what was skipped above)."));
+	} else {
+		console.log(red(`${failed} check${failed === 1 ? "" : "s"} failed.`));
+	}
+	if (live.status === "skipped") {
+		console.log(dim("For a live check: run `pi` inside iTerm2 and use /pi-iterm2-status there."));
+	}
+	return failed === 0 ? 0 : 1;
+}
+
 async function commandProfiles() {
 	const prefs = await readPrefs();
 	console.log(bold("Profiles"));
@@ -459,6 +517,8 @@ async function main() {
 				return await commandStatus();
 			case "profiles":
 				return await commandProfiles();
+			case "verify":
+				return await commandVerify(parsed.flags);
 			default:
 				console.error(red(`unknown command "${parsed.command}"`));
 				console.error(USAGE);
