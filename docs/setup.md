@@ -109,6 +109,27 @@ copied verbatim.
 
 ---
 
+## 2b. Parity with iTerm2's Claude Code installer
+
+iTerm2 documents its own integration at
+[iterm2.com/claude-code-integration.html](https://iterm2.com/claude-code-integration.html).
+Each of its steps has an equivalent here, and the differences are deliberate:
+
+| iTerm2's step for Claude | Ours for Pi | Note |
+|---|---|---|
+| Enable the Python API (required) | `--advanced`, optional | status works without it |
+| Install the hook into `~/.claude/settings.json` | nothing to install | the extension *is* the hook, in-process |
+| Show the toolbelt, enable Session Status | same pref key, same tool | identical |
+| Add the Claude Code Workgroup | add `pi-iterm2-status` | Review is a plain `pi` session, not `codeReview` mode |
+| Auto-Enter triggers on chosen profiles | same `matchType 113/114` pair | keyed on `jobName = pi` |
+| One-time "want to try it?" banner | none | deliberate: nothing here can make iTerm2 offer it |
+| Repair a broken install (Claude rewrites its settings and drops the hook) | `verify` reports missing pieces | nothing rewrites our settings; a lost workgroup or trigger shows up as `FAIL`, and `setup` reinstalls it |
+| Uninstall removes hook, workgroup, triggers; asks about the Python API | `uninstall` removes workgroup and triggers, never the API flag | other tools may depend on it, so it is left exactly as found |
+
+Two things are genuinely missing, and both are iTerm2's to provide: the one-time
+banner (iTerm2 decides when to offer its own integration, and it only knows about
+`claude`), and `codeReview` mode, which is wired to Claude's CLI flags.
+
 ## 3. What `setup` does, in order
 
 In a terminal, `setup` is **guided**: it lists every change, asks one yes/no, asks
