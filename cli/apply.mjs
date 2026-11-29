@@ -8,7 +8,7 @@
 
 import { deleteRecord, readPrefs, readRecord, writePrefs, writeRecord } from "./prefs.mjs";
 import { installExtension, isInstalled as isExtensionInstalled, packageInfo, readPackages } from "./pi.mjs";
-import { WORKGROUP_ID, planInstall, planUninstall } from "./plan.mjs";
+import { WORKGROUP_ID, mergeTriggerRecord, planInstall, planUninstall } from "./plan.mjs";
 
 /**
  * @param {{
@@ -58,7 +58,7 @@ export async function applySetup({ domain, options = {}, log = () => {} }) {
 		workgroupId: WORKGROUP_ID,
 		// Merge, so re-running setup never forgets an addition an earlier run made.
 		toolbeltAdded: [...new Set([...(previous.toolbeltAdded ?? []), ...plan.record.toolbeltAdded])],
-		triggers: plan.record.triggers,
+		triggers: mergeTriggerRecord(previous.triggers, plan.record.triggers),
 		advanced: Boolean(options.advanced) || Boolean(previous.advanced),
 		extension: extension ?? previous.extension ?? null,
 		backup: previous.backup ?? null,

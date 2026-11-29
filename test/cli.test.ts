@@ -18,6 +18,7 @@ import {
 	mergeTriggers,
 	piTriggerPair,
 	piWorkgroup,
+	mergeTriggerRecord,
 	planInstall,
 	planUninstall,
 	profiles,
@@ -527,5 +528,38 @@ describe("plan steps for the extension and the Python API", () => {
 
 	test("the Python API step does not appear without --advanced", () => {
 		assert.equal(planInstall(base()).steps.some((s: any) => s.id === "python-api"), false);
+	});
+});
+
+describe("uninstall edge cases found in real use", () => {
+	test("an empty recorded trigger list still cleans up every profile", () => {
+		const install = planInstall(fixture());
+		// The bug: a later no-op setup run overwrote the record, losing the guids.
+		const record = { workgroupId: WORKGROUP_ID, toolbeltAdded: [], triggers: [] };
+		const uninstall = planUninstall(install.next, record);
+		const remaining = uninstall.next["New Bookmarks"].flatMap((p: any) => (p.Triggers ?? []).filter(isPiTrigger));
+		assert.deepEqual(remaining, [], "triggers must not be left behind");
+	});
+});
+
+describe("mergeTriggerRecord", () => {
+	test("keeps entries an earlier run recorded", () => {
+		const merged = mergeTriggerRecord([{ profileGuid: "G1", profileName: "Default" }], []);
+		assert.deepEqual(merged, [{ profileGuid: "G1", profileName: "Default" }]);
+	});
+
+	test("updates a profile this run touched, and adds new ones", () => {
+		const merged = mergeTriggerRecord(
+			[{ profileGuid: "G1", profileName: "Default", createdKey: false }],
+			[{ profileGuid: "G2", profileName: "Work", createdKey: true }],
+		);
+		assert.deepEqual(
+			merged.map((m: any) => m.profileGuid),
+			["G1", "G2"],
+		);
+	});
+
+	test("survives a missing record", () => {
+		assert.deepEqual(mergeTriggerRecord(undefined, [{ profileGuid: "G1" }]), [{ profileGuid: "G1" }]);
 	});
 });

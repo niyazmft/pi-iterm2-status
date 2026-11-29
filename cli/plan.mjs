@@ -365,9 +365,13 @@ export function planUninstall(prefs, record) {
 
 	// 2. triggers
 	{
-		const recorded = Array.isArray(record?.triggers)
-			? record.triggers.map((t) => t.profileGuid).filter(Boolean)
-			: null;
+		// An empty list means the record lost the detail (a later no-op run used to
+		// overwrite it), so fall back to scanning every profile rather than reporting
+		// "nothing to clean up" while triggers are still installed.
+		const recorded =
+			Array.isArray(record?.triggers) && record.triggers.length > 0
+				? record.triggers.map((t) => t.profileGuid).filter(Boolean)
+				: null;
 		const all = profiles(prefs);
 		/** @type {Array<{ index: number, name: string, guid: string }>} */
 		const targets =
@@ -427,6 +431,24 @@ export function planUninstall(prefs, record) {
 	}
 
 	return { next, steps };
+}
+
+/**
+ * Keep what an earlier run recorded, and update only the profiles this run touched.
+ * Without this, re-running setup when everything is already in place would overwrite
+ * the record with an empty trigger list, and uninstall would then leave the triggers
+ * behind.
+ *
+ * @param {Array<{ profileGuid: string, profileName?: string, createdKey?: boolean }> | undefined} previous
+ * @param {Array<{ profileGuid: string, profileName?: string, createdKey?: boolean }> | undefined} added
+ * @returns {Array<{ profileGuid: string, profileName?: string, createdKey?: boolean }>}
+ */
+export function mergeTriggerRecord(previous, added) {
+	/** @type {Map<string, any>} */
+	const byGuid = new Map();
+	for (const entry of previous ?? []) if (entry?.profileGuid) byGuid.set(entry.profileGuid, entry);
+	for (const entry of added ?? []) if (entry?.profileGuid) byGuid.set(entry.profileGuid, entry);
+	return [...byGuid.values()];
 }
 
 /** Does the preferences tree already contain a complete install? */
