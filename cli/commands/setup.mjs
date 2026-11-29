@@ -6,7 +6,7 @@ import { planInstall, profiles } from "../plan.mjs";
 import { matchedEntry, packageInfo, readPackages } from "../pi.mjs";
 import { prefsDomain, readPrefs } from "../prefs.mjs";
 import { isItermRunning } from "../relaunch.mjs";
-import { printPlan } from "../console.mjs";
+import { printPlan, printProfiles } from "../console.mjs";
 import { applyNow, relaunch } from "../tasks.mjs";
 import { bold, dim, green, interactive, red, yellow } from "../ui.mjs";
 import { guided } from "./guided.mjs";

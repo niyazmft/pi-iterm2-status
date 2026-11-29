@@ -97,5 +97,5 @@ export async function applyUninstall({ domain, log = () => {} }) {
 	await deleteRecord();
 	log(`wrote ${domain}; backup ${result.backup ?? "(none needed)"}`);
 
-	return { changed: true, backup: result.backup, steps: plan.steps };
+	return { changed: true, backup: result.backup, steps: plan.steps, advanced: record?.advanced === true };
 }

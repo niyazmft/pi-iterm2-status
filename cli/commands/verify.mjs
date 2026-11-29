@@ -57,6 +57,11 @@ export async function run(flags) {
 		console.log(green(live.status === "passed" ? "All checks passed." : "No problems found (see what was skipped above)."));
 	} else {
 		console.log(red(`${failed} check${failed === 1 ? "" : "s"} failed.`));
+		if (checks.some((check) => !check.ok)) {
+			console.log(`Repair with: ${bold("npx pi-iterm2-status setup --relaunch")}`);
+			console.log(dim("  Reinstalling is safe and idempotent; --relaunch applies the change while"));
+			console.log(dim("  iTerm2 is closed, which is the only ordering that sticks."));
+		}
 	}
 	if (live.status === "skipped") {
 		console.log(dim("For a live check: run `pi` inside iTerm2 and use /pi-iterm2-status there."));

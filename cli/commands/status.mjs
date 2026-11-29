@@ -52,6 +52,10 @@ export async function run() {
 
 	console.log();
 	if (state.complete) console.log(green("Complete."));
-	else console.log(yellow("Incomplete — run: npx pi-iterm2-status setup"));
+	else {
+		console.log(yellow("Incomplete — repair with: npx pi-iterm2-status setup --relaunch"));
+		console.log(dim("  --relaunch matters: setup on its own writes while iTerm2 runs, and iTerm2"));
+		console.log(dim("  discards trigger changes the next time it saves preferences."));
+	}
 	return 0;
 }
