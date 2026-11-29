@@ -17,6 +17,7 @@
 import { applySetup, applyUninstall } from "./apply.mjs";
 import {
 	clearPending,
+	isItermRunning,
 	logTo,
 	openIterm,
 	readPending,
@@ -38,7 +39,10 @@ async function main() {
 	const action = staged.action === "uninstall" ? "uninstall" : "setup";
 	await logTo(`staged ${action} for ${staged.domain} (worker pid ${process.pid})`);
 
-	if (!skipWait) {
+	const wasRunning = await isItermRunning();
+	if (!wasRunning) await logTo("iTerm2 was not running; applying immediately and not reopening it");
+
+	if (!skipWait && wasRunning) {
 		const stopped = await waitForItermExit(waitMs);
 		if (!stopped) {
 			await logTo("iTerm2 did not quit within the timeout; nothing was changed");
@@ -73,7 +77,9 @@ async function main() {
 		});
 		await clearPending();
 		await logTo(`done (changed=${result.changed})`);
-		if (!noReopen) await openIterm().catch((error) => logTo(`could not reopen iTerm2: ${error.message}`));
+		if (!noReopen && wasRunning) {
+			await openIterm().catch((error) => logTo(`could not reopen iTerm2: ${error.message}`));
+		}
 		return 0;
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
@@ -81,7 +87,9 @@ async function main() {
 		await writeLastRun({ ok: false, action, message });
 		await clearPending();
 		// Reopen anyway: leaving the user with no terminal would be worse.
-		if (!noReopen) await openIterm().catch((reopenError) => logTo(`could not reopen iTerm2: ${reopenError.message}`));
+		if (!noReopen && wasRunning) {
+			await openIterm().catch((reopenError) => logTo(`could not reopen iTerm2: ${reopenError.message}`));
+		}
 		return 1;
 	}
 }

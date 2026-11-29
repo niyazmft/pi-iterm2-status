@@ -149,6 +149,26 @@ async function relaunch(action, domain, options) {
 	return 0;
 }
 
+/**
+ * Apply without any restart dance, for when iTerm2 is already closed.
+ * Asking a closed app to quit would launch it first, which is why `--relaunch`
+ * must not go down the staging path in this case.
+ */
+async function applyNow(action, options) {
+	console.log(green("iTerm2 is not running, so nothing can overwrite this."));
+	console.log(dim("Applying directly; iTerm2 will read it the next time it starts."));
+	console.log();
+	const result =
+		action === "uninstall"
+			? await applyUninstall({ domain: prefsDomain() })
+			: await applySetup({ domain: prefsDomain(), options });
+	console.log(green(result.changed ? "Preferences written and verified." : "Nothing to change."));
+	if (result.backup) console.log(dim(`Backup: ${result.backup}`));
+	if (action === "setup") nextSteps();
+	else console.log(dim("The extension itself is removed separately: pi uninstall pi-iterm2-status"));
+	return 0;
+}
+
 function nextSteps() {
 	console.log();
 	console.log(bold("Next"));
@@ -200,7 +220,11 @@ async function commandSetup(flags) {
 		return 0;
 	}
 
-	if (flags.relaunch) return relaunch("setup", prefsDomain(), options);
+	if (flags.relaunch) {
+		// Nothing to quit, nothing to clobber: apply now and iTerm2 reads it at launch.
+		if (!(await isItermRunning())) return applyNow("setup", options);
+		return relaunch("setup", prefsDomain(), options);
+	}
 
 	if (!flags.apply) {
 		console.log(dim("Dry run: nothing was written."));
@@ -251,7 +275,10 @@ async function commandUninstall(flags) {
 		return 0;
 	}
 
-	if (flags.relaunch) return relaunch("uninstall", prefsDomain(), undefined);
+	if (flags.relaunch) {
+		if (!(await isItermRunning())) return applyNow("uninstall");
+		return relaunch("uninstall", prefsDomain(), undefined);
+	}
 
 	if (!flags.apply) {
 		console.log(dim("Dry run: nothing was written."));

@@ -14,8 +14,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   triggers from memory whenever it saves preferences, so anything written while it
   runs is invisible until a restart and silently destroyed afterwards. The worker
   refuses to apply if iTerm2 does not quit, always reopens it on failure, and
-  records the outcome for `status` to report.
+  records the outcome for `status` to report. Verified on a real machine in both
+  directions: the triggers then survive a full iTerm2 launch-and-quit cycle, which
+  erases them when they are written while it runs.
 - `uninstall --relaunch`, `status` now reports a staged install and the last run.
+- `--relaunch` when iTerm2 is already closed applies directly: asking a closed app
+  to quit would launch it first.
 
 ### Changed
 

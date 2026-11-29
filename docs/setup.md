@@ -9,9 +9,16 @@ with `--apply` — covered by `test/cli.test.ts`. Still missing: the interactive
 pickers, the summary/confirm flow, the extension-install step, `--advanced`
 and `verify`. `--relaunch` exists and is the recommended path (§6).
 
-Verified end to end on a throwaway domain seeded from real preferences: install
-then uninstall returns the domain to a state indistinguishable from the original
-(key-for-key, including the absence of profile keys the installer introduced).
+Verified end to end, both on a throwaway domain seeded from real preferences and
+on the authoring machine's real preferences:
+
+- install then uninstall returns a domain to a state indistinguishable from the
+  original, key for key, including the absence of profile keys the installer added;
+- applied while iTerm2 was closed, the triggers **survive a full launch-and-quit
+  cycle** (4 pi + 4 claude triggers still present after iTerm2 quit) — the same
+  cycle that silently erased them when they were written while it ran;
+- `--relaunch` was exercised for real, in both directions: iTerm2 quit, the worker
+  applied while it was closed, and iTerm2 reopened with the change in place.
 
 ---
 
@@ -272,6 +279,16 @@ The earlier design re-read preferences after writing and reported a mismatch.
 That can only detect the damage after it has happened; the triggers are already
 gone by then, and the workgroup is still invisible. Applying while iTerm2 is
 closed is the only ordering that is correct rather than merely observed.
+
+### Verified outcomes (real machine)
+
+| Scenario | Result |
+|---|---|
+| write while iTerm2 runs, then it saves prefs | triggers gone, workgroup invisible until restart — the failure above |
+| write while iTerm2 is closed, then launch and quit it | **triggers survive** (4 pi, 4 claude), workgroup present |
+| `setup --relaunch` and `uninstall --relaunch` with iTerm2 running | iTerm2 quit, worker applied while closed, iTerm2 reopened with the change |
+| `--relaunch` when iTerm2 is already closed | applies directly; never launches iTerm2 just to quit it |
+| iTerm2 refuses to quit | worker writes nothing, records `ok: false`, clears the staged work |
 
 ## 7. Changes to the extension itself
 
