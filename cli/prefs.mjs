@@ -128,21 +128,7 @@ export async function restorePrefs(path, domain = prefsDomain()) {
 	await run("defaults", ["import", domain, path]);
 }
 
-/**
- * Are the values we care about still in the domain?
- *
- * iTerm2 keeps preferences in memory and rewrites them on its own schedule, so a
- * write made while it is running can be discarded without notice. This is the
- * check that catches that.
- *
- * @param {(current: any) => boolean} predicate
- */
-export async function durabilityCheck(predicate, domain = prefsDomain()) {
-	const current = await readPrefs(domain);
-	return { durable: predicate(current), current };
-}
-
-/** Installer's own record of what it changed. Absent means "not installed by us". */
+/** The installer's own record, so `uninstall` can reverse exactly what was added. */
 export function recordPath() {
 	return join(supportDir(), "record.json");
 }
@@ -150,8 +136,7 @@ export function recordPath() {
 /** @returns {Promise<any | null>} */
 export async function readRecord() {
 	try {
-		const text = await readFile(recordPath(), "utf8");
-		return JSON.parse(text);
+		return JSON.parse(await readFile(recordPath(), "utf8"));
 	} catch {
 		return null;
 	}

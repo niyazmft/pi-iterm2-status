@@ -1,11 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
-import { buildBplist, parseBplist } from "../cli/bplist.mjs";
-import { deepEqual, firstDifference } from "../cli/equal.mjs";
 import {
 	ENTER_ACTION,
 	EXIT_ACTION,
@@ -15,84 +10,18 @@ import {
 	encodeWorkgroups,
 	isInstalled,
 	isPiTrigger,
+	mergeTriggerRecord,
 	mergeTriggers,
 	piTriggerPair,
 	piWorkgroup,
-	mergeTriggerRecord,
 	planInstall,
 	planUninstall,
 	profiles,
 } from "../cli/plan.mjs";
-import { clearPending, readLastRun, readPending, stagePending, writeLastRun } from "../cli/relaunch.mjs";
+import { deepEqual } from "../cli/equal.mjs";
 import { isInstalled as isExtensionInstalled, matchedEntry } from "../cli/pi.mjs";
 import { profileChoices, summarize } from "../cli/summary.mjs";
-import { parseStatus, probeLive, staticChecks } from "../cli/verify.mjs";
-
-describe("bplist", () => {
-	test("round-trips every type iTerm2 stores", () => {
-		const original = {
-			String: "hello",
-			Unicode: "héllo — 世界 🎉",
-			Nul: "\x00",
-			Int: 42,
-			NegativeInt64: -7,
-			Int64Sentinel: -1,
-			Real: 0.3591529428958893,
-			True: true,
-			False: false,
-			Data: new Uint8Array([0x5b, 0x7b, 0x22, 0x00, 0xff]),
-			When: { $date: 785000000.996017 },
-			List: [1, "two", [3]],
-			Nested: { a: { b: [{ c: "d" }] } },
-			Empty: {},
-			EmptyList: [],
-		};
-		const bytes = buildBplist(original);
-		assert.equal(deepEqual(parseBplist(bytes), original), true);
-	});
-
-	test("a NUL byte survives, which is why this is not XML", () => {
-		const bytes = buildBplist({ "HotKey Characters": "\x00" });
-		assert.equal((parseBplist(bytes) as any)["HotKey Characters"], "\x00");
-	});
-
-	test("long strings use the extended length form", () => {
-		const long = "x".repeat(70000);
-		assert.equal((parseBplist(buildBplist({ long })) as any).long, long);
-	});
-
-	test("dates keep sub-millisecond precision", () => {
-		const when = { $date: 785000000.996017 };
-		assert.equal((parseBplist(buildBplist({ when })) as any).when.$date, when.$date);
-	});
-
-	test("rejects a file that is not a binary plist", () => {
-		assert.throws(() => parseBplist(new TextEncoder().encode("<?xml version=")), /too short|header/);
-	});
-
-	test("deduplicates repeated strings but preserves structure", () => {
-		const value = { a: "same", b: "same", c: ["same", "same"] };
-		assert.equal(deepEqual(parseBplist(buildBplist(value)), value), true);
-		assert.ok(buildBplist(value).length < buildBplist({ a: "same", b: "other", c: ["x", "y"] }).length);
-	});
-});
-
-describe("deepEqual", () => {
-	test("ignores key order", () => {
-		assert.equal(deepEqual({ a: 1, b: 2 }, { b: 2, a: 1 }), true);
-	});
-
-	test("distinguishes values, lengths and types", () => {
-		assert.equal(deepEqual([1, 2], [1, 2, 3]), false);
-		assert.equal(deepEqual({ a: new Uint8Array([1]) }, { a: new Uint8Array([2]) }), false);
-		assert.equal(deepEqual({ a: 1 }, { a: true }), false);
-	});
-
-	test("reports the first difference as a path", () => {
-		assert.equal(firstDifference({ a: { b: { c: 1 } } }, { a: { b: { c: 2 } } }) as string | null, "a.b.c");
-		assert.equal(firstDifference({ a: 1 }, { a: 1 }), null);
-	});
-});
+import { fixture } from "./cli-fixture.ts";
 
 describe("workgroup definition", () => {
 	const group: any = piWorkgroup();
@@ -196,24 +125,6 @@ describe("workgroup blob", () => {
 		assert.ok(decodeWorkgroups({ Workgroups: "string" }).error?.includes("expected data"));
 	});
 });
-
-function fixture() {
-	return {
-		ToolbeltTools: ["Jobs"],
-		Workgroups: encodeWorkgroups([
-			{ uniqueIdentifier: "builtin.claudeCode", name: "Claude Code", sessions: [] },
-		]),
-		"New Bookmarks": [
-			{
-				Name: "Default",
-				Guid: "GUID-A",
-				Triggers: [{ action: ENTER_ACTION, eventParams: { jobName: "claude" } }],
-			},
-			{ Name: "Hotkey Window", Guid: "GUID-B", Triggers: [] },
-			{ Guid: "GUID-C" },
-		],
-	};
-}
 
 describe("profiles", () => {
 	test("names every profile, even unnamed ones, and keeps iTerm2 order", () => {
@@ -365,48 +276,6 @@ describe("planUninstall", () => {
 		const prefs = { ...fixture(), Workgroups: new TextEncoder().encode("{broken") };
 		const plan = planUninstall(prefs, null);
 		assert.equal(Boolean(plan.steps.find((s: any) => s.id === "workgroup")?.blocked), true);
-	});
-});
-
-describe("relaunch staging", () => {
-	test("a staged install round-trips and clears", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "pi-iterm2-status-test-"));
-		const previous = process.env.PI_ITERM2_STATUS_HOME;
-		process.env.PI_ITERM2_STATUS_HOME = dir;
-		try {
-			await stagePending({ action: "setup", domain: "com.example.test", options: { profileGuids: ["G1"] } });
-			const staged = await readPending();
-			assert.equal(staged.version, 1);
-			assert.equal(staged.action, "setup");
-			assert.equal(staged.domain, "com.example.test");
-			assert.deepEqual(staged.options.profileGuids, ["G1"]);
-			assert.equal(typeof staged.createdAt, "string");
-
-			await clearPending();
-			assert.equal(await readPending(), null);
-		} finally {
-			if (previous === undefined) delete process.env.PI_ITERM2_STATUS_HOME;
-			else process.env.PI_ITERM2_STATUS_HOME = previous;
-			rmSync(dir, { recursive: true, force: true });
-		}
-	});
-
-	test("the last run is reported back for status", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "pi-iterm2-status-test-"));
-		const previous = process.env.PI_ITERM2_STATUS_HOME;
-		process.env.PI_ITERM2_STATUS_HOME = dir;
-		try {
-			assert.equal(await readLastRun(), null);
-			await writeLastRun({ ok: false, action: "setup", message: "iTerm2 did not quit" });
-			const run = await readLastRun();
-			assert.equal(run.ok, false);
-			assert.equal(run.message, "iTerm2 did not quit");
-			assert.equal(typeof run.at, "string");
-		} finally {
-			if (previous === undefined) delete process.env.PI_ITERM2_STATUS_HOME;
-			else process.env.PI_ITERM2_STATUS_HOME = previous;
-			rmSync(dir, { recursive: true, force: true });
-		}
 	});
 });
 
@@ -568,115 +437,5 @@ describe("mergeTriggerRecord", () => {
 
 	test("survives a missing record", () => {
 		assert.deepEqual(mergeTriggerRecord(undefined, [{ profileGuid: "G1" }]), [{ profileGuid: "G1" }]);
-	});
-});
-
-describe("verify: static checks", () => {
-	const info = { name: "pi-iterm2-status", source: "npm:pi-iterm2-status" };
-	const goodPrefs = () => {
-		const { next } = planInstall(fixture());
-		return next;
-	};
-	const run = (prefs: any, overrides: any = {}) =>
-		staticChecks({
-			prefs,
-			packages: ["npm:pi-iterm2-status"],
-			extension: info,
-			matchExtension: matchedEntry,
-			it2Path: "/Applications/iTerm.app/Contents/Resources/utilities/it2",
-			...overrides,
-		});
-	const byId = (checks: any[], id: string) => checks.find((c) => c.id === id)!;
-
-	test("all green on a complete install", () => {
-		const checks = run(goodPrefs());
-		assert.deepEqual(
-			checks.filter((c) => !c.ok).map((c) => c.id),
-			[],
-			"nothing should fail",
-		);
-		assert.equal(byId(checks, "workgroup").detail.includes("3 panes"), true);
-		assert.equal(byId(checks, "triggers").detail.includes("Default"), true);
-	});
-
-	test("reports a missing extension, workgroup and triggers", () => {
-		const checks = run({ "New Bookmarks": [] }, { packages: [] });
-		assert.equal(byId(checks, "extension").ok, false);
-		assert.equal(byId(checks, "workgroup").ok, false);
-		assert.equal(byId(checks, "triggers").ok, false);
-		assert.ok(byId(checks, "extension").detail.includes("pi install"));
-	});
-
-	test("a disabled Python API is a note, not a failure", () => {
-		const prefs = { ...goodPrefs(), EnableAPIServer: 0 };
-		const api = byId(run(prefs), "python-api");
-		assert.equal(api.ok, true);
-		assert.equal(api.info, true);
-	});
-
-	test("a missing it2 fails, because the live check cannot happen", () => {
-		const checks = run(goodPrefs(), { it2Path: null });
-		assert.equal(byId(checks, "it2").ok, false);
-	});
-
-	test("unreadable workgroups are reported as a failure, not silently skipped", () => {
-		const checks = run({ ...goodPrefs(), Workgroups: new TextEncoder().encode("{bad") });
-		assert.equal(byId(checks, "workgroup").ok, false);
-		assert.ok(byId(checks, "workgroup").detail.includes("cannot read"));
-	});
-});
-
-describe("verify: live probe", () => {
-	const STATUS = JSON.stringify({ status: "idle", detail: "", dot_color: "#6b7280", text_color: "#6b7280" });
-	const SENTINEL = JSON.stringify({ status: "waiting", detail: "pi-iterm2-status verify", dot_color: "#f59e0b" });
-
-	const fakeRunner = (script: Array<[boolean, string, string]>) => {
-		const calls: string[][] = [];
-		const run = async (_file: string, args: string[]) => {
-			calls.push(args);
-			const [ok, stdout, stderr] = script.shift() ?? [true, "", ""];
-			return { ok, stdout, stderr };
-		};
-		return { run, calls };
-	};
-
-	test("passes when iTerm2 reports the sentinel back, and restores what was there", async () => {
-		const { run, calls } = fakeRunner([
-			[true, STATUS, ""], // get-status before
-			[true, "", ""], // set-status sentinel
-			[true, SENTINEL, ""], // get-status after
-			[true, "", ""], // restore
-		]);
-		const result = await probeLive({ it2Path: "/it2", target: ["--session", "S1"], run });
-		assert.equal(result.status, "passed");
-		assert.equal(calls.length, 4, "must restore the previous status");
-		assert.deepEqual(calls[1]!.slice(0, 3), ["session", "set-status", "--status"]);
-		assert.ok(calls[1]!.includes("pi-iterm2-status verify"));
-		assert.equal(calls[3]![calls[3]!.indexOf("--status") + 1], "idle", "restored to the previous status");
-	});
-
-	test("is unavailable, not failed, when iTerm2 will not answer", async () => {
-		const { run } = fakeRunner([[false, "", "Error: not connected to iTerm2"]]);
-		const result = await probeLive({ it2Path: "/it2", target: ["--session", "S1"], run });
-		assert.equal(result.status, "unavailable");
-		assert.ok(result.reason.includes("not connected"));
-	});
-
-	test("fails when the status does not come back", async () => {
-		const { run } = fakeRunner([
-			[true, STATUS, ""],
-			[true, "", ""],
-			[true, JSON.stringify({ status: "idle", detail: "" }), ""],
-			[true, "", ""],
-		]);
-		const result = await probeLive({ it2Path: "/it2", target: ["--session", "S1"], run });
-		assert.equal(result.status, "failed");
-		assert.ok(result.reason.includes("did not report"));
-	});
-
-	test("parses real get-status output and tolerates junk", () => {
-		assert.equal(parseStatus('{"status":"working"}')!.status, "working");
-		assert.equal(parseStatus("not json"), null);
-		assert.equal(parseStatus(""), null);
 	});
 });

@@ -1,10 +1,14 @@
 /**
  * Terminal interaction for the guided installer.
  *
- * Kept apart from `summary.mjs` (pure text) so the decisions can be tested
- * without a terminal; everything here needs a real TTY and degrades to the safe
- * default when there is none. That matters because the installer is also run from
- * scripts, CI and `pi` itself, where `stdin` is not a terminal.
+ * Split in two on purpose:
+ *   - the decisions (`createPicker`, `pickerKey`, `pickerLines`, `confirmKey`)
+ *     are pure, so raw-mode behaviour is unit-testable without a terminal;
+ *   - the I/O (`confirm`, `multiSelect`) is a thin shell around them, and degrades
+ *     to the safe default when `stdin` is not a TTY — which is the normal case for
+ *     scripts, CI and `pi` itself.
+ *
+ * Everything here that can touch the terminal must leave it usable on Ctrl-C.
  */
 
 const out = process.stdout;
@@ -18,6 +22,98 @@ export const dim = paint("2");
 export const red = paint("31");
 export const green = paint("32");
 export const yellow = paint("33");
+
+export const KEY = {
+	up: "\u001b[A",
+	down: "\u001b[B",
+	escape: "\u001b",
+	enter: "\r",
+	newline: "\n",
+	interrupt: "\u0003",
+	space: " ",
+};
+
+/* ------------------------------------------------------------------ confirm */
+
+/** `[Y/n]` or `[y/N]`, for the question line. */
+export function confirmSuffix(defaultYes = true) {
+	return defaultYes ? "[Y/n]" : "[y/N]";
+}
+
+/**
+ * Interpret one keystroke for a yes/no question.
+ * @returns {boolean | null} the answer, or null when the key means nothing
+ */
+export function confirmKey(key, defaultYes = true) {
+	if (key === KEY.interrupt) return false;
+	if (key === KEY.enter || key === KEY.newline) return defaultYes;
+	if (/^y$/i.test(key)) return true;
+	if (/^n$/i.test(key)) return false;
+	return null;
+}
+
+/* ------------------------------------------------------------------- picker */
+
+/**
+ * @param {{ labels: string[], notes?: string[], allChecked?: boolean }} input
+ */
+export function createPicker({ labels, notes = [], allChecked = true }) {
+	return {
+		labels,
+		notes: labels.map((_, index) => notes[index] ?? ""),
+		selected: labels.map(() => allChecked),
+		cursor: 0,
+	};
+}
+
+/** The indexes currently ticked. */
+export function pickerValue(state) {
+	return state.selected.flatMap((on, index) => (on ? [index] : []));
+}
+
+/**
+ * Apply one keystroke.
+ *
+ * @returns {{ done: true, value: number[] | null } | { done: false, state: any }}
+ *   `value === null` means the user cancelled the step; `[]` means "tick nothing".
+ */
+export function pickerKey(state, key) {
+	if (key === KEY.interrupt || key === "q" || key === KEY.escape) return { done: true, value: null };
+	if (key === KEY.enter || key === KEY.newline) return { done: true, value: pickerValue(state) };
+
+	const next = { ...state, selected: [...state.selected] };
+	if (key === KEY.space) next.selected[next.cursor] = !next.selected[next.cursor];
+	else if (key === "a" || key === "A") {
+		const turnOff = next.selected.every(Boolean);
+		next.selected = next.selected.map(() => !turnOff);
+	} else if (key === KEY.up || key === "k") next.cursor = (next.cursor - 1 + state.labels.length) % state.labels.length;
+	else if (key === KEY.down || key === "j") next.cursor = (next.cursor + 1) % state.labels.length;
+	else return { done: false, state };
+
+	return { done: false, state: next };
+}
+
+/**
+ * The lines to draw. No colour, no cursor movement: the caller owns the screen.
+ *
+ * @param {any} state
+ * @param {{ title?: string, hint?: string }} [options]
+ */
+export function pickerLines(state, { title = "", hint = "" } = {}) {
+	/** @type {string[]} */
+	const lines = [];
+	if (title) lines.push(title);
+	for (const [index, label] of state.labels.entries()) {
+		const pointer = index === state.cursor ? ">" : " ";
+		const box = state.selected[index] ? "[x]" : "[ ]";
+		const note = state.notes[index] ? `  ${state.notes[index]}` : "";
+		lines.push(`${pointer} ${box} ${label}${note}`);
+	}
+	if (hint) lines.push(hint);
+	return lines;
+}
+
+/* ------------------------------------------------------------------------ I/O */
 
 /** Ctrl-C must leave the terminal usable. */
 function installInterruptGuard(restore) {
@@ -56,9 +152,8 @@ function readKey() {
  */
 export async function confirm(question, { defaultYes = true } = {}) {
 	if (!interactive) return defaultYes;
-	const suffix = defaultYes ? "[Y/n]" : "[y/N]";
 	for (;;) {
-		out.write(`  ${question} ${bold(suffix)} `);
+		out.write(`  ${question} ${bold(confirmSuffix(defaultYes))} `);
 		const removeGuard = installInterruptGuard(() => {
 			process.stdin.setRawMode(false);
 			process.stdin.pause();
@@ -66,15 +161,14 @@ export async function confirm(question, { defaultYes = true } = {}) {
 		const key = await readKey();
 		removeGuard();
 		out.write("\n");
-		if (key === "\u0003") return false;
-		if (key === "\r" || key === "\n") return defaultYes;
-		if (/^y$/i.test(key)) return true;
-		if (/^n$/i.test(key)) return false;
+		const answer = confirmKey(key, defaultYes);
+		if (answer !== null) return answer;
 	}
 }
 
 /**
- * Checkbox list. Space toggles, a toggles all, enter accepts, q skips the step.
+ * Checkbox list: space toggles, `a` toggles all, arrows or j/k move, enter accepts,
+ * `q` skips the step.
  *
  * @param {{ title: string, items: Array<{ label: string, note?: string }>, hint?: string, allChecked?: boolean }} options
  * @returns {Promise<number[] | null>} selected indexes, or null when skipped
@@ -82,28 +176,26 @@ export async function confirm(question, { defaultYes = true } = {}) {
 export async function multiSelect({ title, items, hint, allChecked = true }) {
 	if (!interactive || items.length === 0) return items.map((_, index) => index);
 
-	const selected = items.map(() => allChecked);
-	let cursor = 0;
 	const stdin = process.stdin;
-
 	if (stdin.isTTY !== true) return items.map((_, index) => index);
+
 	const wasRaw = stdin.isRaw === true;
 	stdin.setRawMode(true);
 	stdin.resume();
 	stdin.setEncoding("utf8");
 
+	let state = createPicker({
+		labels: items.map((item) => item.label),
+		notes: items.map((item) => item.note ?? ""),
+		allChecked,
+	});
+	const hintText = hint ?? "space toggles · a all · enter accepts · q skips this step";
 	let drawn = 0;
+
 	const draw = () => {
 		if (drawn > 0) out.write(`\x1b[${drawn}A`);
-		const lines = [``, `  ${bold(title)}`];
-		for (const [index, item] of items.entries()) {
-			const pointer = index === cursor ? bold(">") : " ";
-			const box = selected[index] ? green("[x]") : "[ ]";
-			const note = item.note ? ` ${dim(item.note)}` : "";
-			lines.push(`\x1b[2K  ${pointer} ${box} ${item.label}${note}`);
-		}
-		if (hint) lines.push(`\x1b[2K  ${dim(hint)}`);
-		out.write(`${lines.join("\n")}\n`);
+		const lines = ["", ...pickerLines(state, { title, hint: hintText })];
+		out.write(`${lines.map((line) => `\x1b[2K  ${line}`).join("\n")}\n`);
 		drawn = lines.length;
 	};
 
@@ -111,21 +203,15 @@ export async function multiSelect({ title, items, hint, allChecked = true }) {
 		if (!wasRaw) stdin.setRawMode(false);
 		stdin.pause();
 	};
-
 	const removeGuard = installInterruptGuard(restore);
+
 	try {
 		draw();
 		for (;;) {
 			const key = await readKey();
-			if (key === "\u0003") return null;
-			if (key === "\r" || key === "\n") return selected.flatMap((on, index) => (on ? [index] : []));
-			if (key === "q" || key === "\u001b") return null;
-			if (key === " ") selected[cursor] = !selected[cursor];
-			else if (key === "a" || key === "A") {
-				const allOn = selected.every(Boolean);
-				selected.fill(!allOn);
-			} else if (key === "\u001b[A" || key === "k") cursor = (cursor - 1 + items.length) % items.length;
-			else if (key === "\u001b[B" || key === "j") cursor = (cursor + 1) % items.length;
+			const step = pickerKey(state, key);
+			if (step.done) return step.value;
+			state = step.state;
 			draw();
 		}
 	} finally {

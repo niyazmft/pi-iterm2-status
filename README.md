@@ -235,8 +235,16 @@ cli/
   pi.mjs          Pi's package record, and installing this package into it
   verify.mjs      static checks plus a live status round trip
   equal.mjs       structural equality for plist values
+shared/
+  it2.mjs         it2 discovery and session targeting, shared by both sides
 test/
-  cli.test.ts         installer tests (plist, plan, triggers, verify)
+  cli-plist.test.ts   binary plist and structural equality
+  cli-plan.test.ts    planning, triggers, workgroup, uninstall
+  cli-verify.test.ts  static checks and the live probe
+  cli-relaunch.test.ts staging, last-run reporting
+  cli-it2.test.ts     it2 discovery and session targeting
+  cli-ui.test.ts      prompt and picker decisions
+  cli-fixture.ts      shared preferences fixture (not a suite)
   core.test.ts        pure-logic tests
   transports.test.ts  layer tests with a fake runner
   live-verify.ts      development harness against real iTerm2

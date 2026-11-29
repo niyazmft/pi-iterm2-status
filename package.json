@@ -26,6 +26,7 @@
     "pi-iterm2-status": "./cli/main.mjs"
   },
   "files": [
+    "shared",
     "extensions",
     "cli",
     "docs",

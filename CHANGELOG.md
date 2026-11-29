@@ -14,6 +14,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Housekeeping pass over the installer, no behaviour change: `it2` discovery and
+  session targeting moved into `shared/it2.mjs` so the extension and the CLI cannot
+  drift; `main.mjs` is now just argument parsing and dispatch, with one file per
+  command and the shared actions in `cli/tasks.mjs`; the interactive layer's
+  decisions are pure and unit-tested (space/a/arrows/enter/q, plus the yes-no keys)
+  instead of being reachable only through a real terminal; the 682-line test file was
+  split by area; and a dead function encoding the abandoned "write, then check
+  whether iTerm2 kept it" approach was deleted.
 - README rewritten against what the tool now does: the guided setup, the
   non-interactive flags, `verify`, and the fact that only *status* needs no
   configuration. `docs/install.md` leads with the npm route and keeps the checkout

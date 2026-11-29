@@ -12,40 +12,12 @@
  */
 
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
-import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
 
 import { WORKGROUP_NAME, decodeWorkgroups, isPiTrigger, profiles } from "./plan.mjs";
+import { resolveIt2, targetArgs } from "../shared/it2.mjs";
 
 const run = promisify(execFile);
-
-const BUNDLED_IT2 = "/Applications/iTerm.app/Contents/Resources/utilities/it2";
-const BUNDLED_IT2_BETA = "/Applications/iTerm-Beta.app/Contents/Resources/utilities/it2";
-
-/**
- * `it2` is usually not on `$PATH`; the copy inside iTerm2.app behaves the same.
- * Deliberately duplicated from `transports.ts` rather than imported: the CLI is
- * plain JS so it runs on Node 20, where importing TypeScript would need a loader.
- */
-export function resolveIt2(env = process.env) {
-	const explicit = env.IT2_PATH ?? env.IT2_CLI;
-	if (explicit && existsSync(explicit)) return explicit;
-	for (const dir of (env.PATH ?? "").split(delimiter)) {
-		if (!dir) continue;
-		const candidate = join(dir, "it2");
-		if (existsSync(candidate)) return candidate;
-	}
-	for (const candidate of [BUNDLED_IT2, BUNDLED_IT2_BETA]) if (existsSync(candidate)) return candidate;
-	return null;
-}
-
-/** Which session to address; without one, iTerm2 falls back to the active session. */
-export function targetArgs(env = process.env) {
-	if (env.TMUX && env.TMUX_PANE) return ["--tmux", env.TMUX, "--tmux-pane", env.TMUX_PANE, "--quiet-if-unresolved"];
-	const sessionId = env.ITERM_SESSION_ID?.trim();
-	return sessionId ? ["--session", sessionId] : [];
-}
 
 /**
  * Everything that can be decided without talking to iTerm2.
