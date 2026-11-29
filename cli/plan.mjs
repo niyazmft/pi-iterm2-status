@@ -167,19 +167,32 @@ const clone = (value) => structuredClone(value);
  * @param {any} prefs parsed preferences
  * @param {{ profileGuids?: string[] | null, reviewCommand?: string, workgroup?: boolean }} [options]
  *   `profileGuids: null` means every profile; `workgroup: false` skips the workgroup step.
- * @returns {{ next: any, steps: Array<{ id: string, title: string, changed: boolean, details: string[], blocked?: string }> }}
+ * @returns {{
+ *   next: any,
+ *   steps: Array<{ id: string, title: string, changed: boolean, details: string[], blocked?: string }>,
+ *   record: { toolbeltAdded: string[], workgroupAdded: boolean, triggers: Array<{ profileGuid: string, profileName: string, createdKey: boolean }> },
+ * }}
  */
 export function planInstall(prefs, options = {}) {
 	const { profileGuids = null, reviewCommand = DEFAULT_REVIEW_COMMAND, workgroup = true } = options;
 	const next = clone(prefs);
 	/** @type {any[]} */
 	const steps = [];
+	/** What was added, so `uninstall` can reverse exactly this and nothing else. */
+	const record = {
+		toolbeltAdded: /** @type {string[]} */ ([]),
+		workgroupAdded: false,
+		triggers: /** @type {Array<{ profileGuid: string, profileName: string, createdKey: boolean }>} */ ([]),
+	};
 
 	// 1. toolbelt tool
 	{
 		const current = Array.isArray(next.ToolbeltTools) ? next.ToolbeltTools.map(String) : [];
 		const has = current.includes("Session Status");
-		if (!has) next.ToolbeltTools = [...current, "Session Status"];
+		if (!has) {
+			next.ToolbeltTools = [...current, "Session Status"];
+			record.toolbeltAdded.push("Session Status");
+		}
 		steps.push({
 			id: "toolbelt",
 			title: "Session Status tool",
@@ -209,7 +222,10 @@ export function planInstall(prefs, options = {}) {
 			const same = existingIndex >= 0 && deepEqual(decoded.list[existingIndex], wanted);
 			const list = [...decoded.list];
 			if (existingIndex >= 0) list[existingIndex] = wanted;
-			else list.push(wanted);
+			else {
+				list.push(wanted);
+				record.workgroupAdded = true;
+			}
 			next.Workgroups = encodeWorkgroups(list);
 			steps.push({
 				id: "workgroup",
@@ -242,6 +258,12 @@ export function planInstall(prefs, options = {}) {
 			const ours = existing.filter(isPiTrigger).length;
 			const isSame = deepEqual(merged, existing);
 			if (!isSame) {
+				record.triggers.push({
+					profileGuid: profile.guid,
+					profileName: profile.name,
+					// Recorded before the key is created, or it would always be false.
+					createdKey: !Object.hasOwn(bookmark, "Triggers"),
+				});
 				bookmark.Triggers = merged;
 				changed = true;
 			}
@@ -256,6 +278,111 @@ export function planInstall(prefs, options = {}) {
 
 		if (selected.length === 0) details.push("no profiles selected");
 		steps.push({ id: "triggers", title: "Auto-enter triggers", changed, details });
+	}
+
+	return { next, steps, record };
+}
+
+/**
+ * Compute the reversal.
+ *
+ * `record` is what `planInstall` reported. With it, only what we added is
+ * removed. Without it (a user who deleted the record, or installed by hand) the
+ * safe subset is removed: our workgroup and our triggers, while anything shared
+ * with another tool — the Session Status tool, the Python API flag — is left
+ * alone, because we cannot prove we added it.
+ */
+export function planUninstall(prefs, record) {
+	const next = clone(prefs);
+	/** @type {any[]} */
+	const steps = [];
+	const workgroupId = record?.workgroupId ?? WORKGROUP_ID;
+
+	// 1. workgroup
+	{
+		const decoded = decodeWorkgroups(prefs);
+		if (decoded.error) {
+			steps.push({
+				id: "workgroup",
+				title: "Pi workgroup",
+				changed: false,
+				details: [`cannot read existing workgroups: ${decoded.error}`],
+				blocked: decoded.error,
+			});
+		} else {
+			const kept = decoded.list.filter((w) => w?.uniqueIdentifier !== workgroupId);
+			const changed = kept.length !== decoded.list.length;
+			if (changed) next.Workgroups = encodeWorkgroups(kept);
+			steps.push({
+				id: "workgroup",
+				title: "Pi workgroup",
+				changed,
+				details: [changed ? `remove workgroup "${WORKGROUP_NAME}"` : "not present"],
+			});
+		}
+	}
+
+	// 2. triggers
+	{
+		const recorded = Array.isArray(record?.triggers)
+			? record.triggers.map((t) => t.profileGuid).filter(Boolean)
+			: null;
+		const all = profiles(prefs);
+		/** @type {Array<{ index: number, name: string, guid: string }>} */
+		const targets =
+			recorded === null
+				? all
+						.filter((p) => p.triggers.some(isPiTrigger))
+						.map((p) => ({ index: p.index, name: p.name, guid: p.guid }))
+				: all
+						.filter((p) => recorded.includes(p.guid))
+						.map((p) => ({ index: p.index, name: p.name, guid: p.guid }));
+
+		const details = [];
+		let changed = false;
+		const bookmarks = next["New Bookmarks"];
+		for (const target of targets) {
+			const bookmark = Array.isArray(bookmarks) ? bookmarks[target.index] : undefined;
+			if (!bookmark) continue;
+			const existing = Array.isArray(bookmark.Triggers) ? bookmark.Triggers : [];
+			const kept = existing.filter((t) => !isPiTrigger(t));
+			const removed = existing.length - kept.length;
+			if (removed > 0) {
+				const entry = Array.isArray(record?.triggers)
+					? record.triggers.find((t) => t.profileGuid === target.guid)
+					: undefined;
+				if (kept.length === 0 && entry?.createdKey) delete bookmark.Triggers;
+				else bookmark.Triggers = kept;
+				changed = true;
+				details.push(`${target.name}: remove ${removed} pi trigger${removed === 1 ? "" : "s"}`);
+			} else {
+				details.push(`${target.name}: no pi triggers`);
+			}
+		}
+		if (targets.length === 0) details.push("no profiles to clean up");
+		steps.push({ id: "triggers", title: "Auto-enter triggers", changed, details });
+	}
+
+	// 3. toolbelt tool — only if we can prove we added it
+	{
+		const added = Array.isArray(record?.toolbeltAdded) ? record.toolbeltAdded : [];
+		const current = Array.isArray(next.ToolbeltTools) ? next.ToolbeltTools.map(String) : [];
+		if (added.includes("Session Status") && current.includes("Session Status")) {
+			next.ToolbeltTools = current.filter((tool) => tool !== "Session Status");
+			steps.push({
+				id: "toolbelt",
+				title: "Session Status tool",
+				changed: true,
+				details: ["remove \"Session Status\" from ToolbeltTools (this installer added it)"],
+			});
+		} else {
+			steps.push({
+				id: "toolbelt",
+				title: "Session Status tool",
+				changed: false,
+				details: ["left enabled: it was already there before this installer ran"],
+			});
+		}
 	}
 
 	return { next, steps };

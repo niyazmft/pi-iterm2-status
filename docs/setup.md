@@ -1,12 +1,17 @@
 # Onboarding design — `pi-iterm2-status setup`
 
-Status: **prefs layer implemented and verified; the rest is designed, not built.**
-Six decisions were made with the owner; this file is the contract for the
-installer work. What exists today is `cli/bplist.mjs`, `cli/equal.mjs`,
-`cli/prefs.mjs`, `cli/plan.mjs` and `cli/main.mjs` (`setup` with `--apply`,
-`status`, `profiles`), covered by `test/cli.test.ts`. Still missing: the
-interactive pickers, the summary/confirm flow, the extension-install step, the
-record file, `--advanced`, `--resume`, `verify` and `uninstall`.
+Status: **prefs layer, install and uninstall implemented and verified; the
+guided flow is designed, not built.** Six decisions were made with the owner;
+this file is the contract for the installer work. What exists today is
+`cli/bplist.mjs`, `cli/equal.mjs`, `cli/prefs.mjs`, `cli/plan.mjs` and
+`cli/main.mjs` — `setup`, `uninstall`, `status`, `profiles`, each writing only
+with `--apply` — covered by `test/cli.test.ts`. Still missing: the interactive
+pickers, the summary/confirm flow, the extension-install step, `--advanced`,
+`--resume`, and `verify`.
+
+Verified end to end on a throwaway domain seeded from real preferences: install
+then uninstall returns the domain to a state indistinguishable from the original
+(key-for-key, including the absence of profile keys the installer introduced).
 
 ---
 
@@ -259,19 +264,24 @@ installer only makes it visible instead of silent.
 
 Almost none, deliberately.
 
-- **New: a record file** `~/.pi/agent/pi-iterm2-status.json`, written only by
+- **New: a record file**, `<supportDir>/record.json` (default
+  `~/Library/Application Support/pi-iterm2-status/record.json`), written only by
   `setup`:
   ```json
-  { "version": 1, "installedAt": "...", "workgroupId": "pi-iterm2-status",
-    "transport": "auto" | "hook" | "osc",
-    "triggers": [{"profileGuid": "...", "added": ["enter","exit"]}],
-    "backup": "~/Library/Application Support/pi-iterm2-status/backups/2026-…-iterm2.plist",
-    "declined": ["extension"] }
+  { "version": 1, "installedAt": "2026-11-29T…Z",
+    "workgroupId": "pi-iterm2-status",
+    "toolbeltAdded": ["Session Status"],
+    "triggers": [{ "profileGuid": "GUID-A", "profileName": "Default",
+                   "createdKey": true }],
+    "backup": "…/backups/2026-11-29T…-com.googlecode.iterm2.plist" }
   ```
-  `transports.ts` reads `transport` as the default, with
-  `PI_ITERM2_STATUS_TRANSPORT` still winning as an escape hatch. This is the one
-  crack in "zero configuration": the file is optional, its absence means `auto`,
-  and nothing else in the extension reads it.
+  `toolbeltAdded` and `createdKey` exist so uninstall can reverse *exactly* what
+  was added: the Session Status tool stays if something else had enabled it, and
+  a profile that had no `Triggers` key does not keep an empty one afterwards.
+  A later `--advanced` build can add `"transport": "hook"` here for the extension
+  to read, with `PI_ITERM2_STATUS_TRANSPORT` still winning as an escape hatch.
+  The file is optional; its absence means `auto` and limits uninstall to the safe
+  subset described in §9.
 - **Unchanged:** the state machine, the three transports, the probe, the doctor
   command and the progress-ring ownership rule.
 
@@ -332,15 +342,23 @@ Rules:
 ## 9. Uninstall — full parity with iTerm2's
 
 `npx pi-iterm2-status uninstall` reverses exactly what the record file says was
-done, and nothing else. `--dry-run` prints the reversal first.
+done, and nothing else. It plans first and writes only with `--apply`, matching
+`setup`.
 
 - remove the `pi-iterm2-status` workgroup by `uniqueIdentifier`;
-- remove `pi`-job enter/exit triggers from the recorded profile GUIDs;
-- remove `"Session Status"` from `ToolbeltTools` **only if this tool added it**
-  (tracked in the record — if the user already had it, leave it);
+- remove `pi`-job enter/exit triggers from the recorded profile GUIDs, and delete
+  the `Triggers` key when the installer created it;
+- remove `"Session Status"` from `ToolbeltTools` **only if the record says this
+  installer added it** — on the authoring machine iTerm2's own Claude integration
+  had already enabled it, so uninstall correctly leaves it alone;
+- without a record file, remove only our workgroup and our triggers, and never
+  the toolbelt tool, because there is no proof we added it;
 - leave `EnableAPIServer` alone unless `--advanced` set it, and even then ask:
   other tools (including iTerm2's own Claude integration) may depend on it;
-- delete the record file; leave the backup behind and print its path.
+- delete the record file; keep the backup and print its path.
+
+Verified: install → uninstall on a domain seeded from real preferences returns it
+to its original state exactly, and a second uninstall changes nothing.
 
 The extension itself is removed with `pi uninstall pi-iterm2-status`, printed as
 the last line, not done silently.

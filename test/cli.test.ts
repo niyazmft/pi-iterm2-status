@@ -16,6 +16,7 @@ import {
 	piTriggerPair,
 	piWorkgroup,
 	planInstall,
+	planUninstall,
 	profiles,
 } from "../cli/plan.mjs";
 
@@ -288,5 +289,73 @@ describe("isInstalled", () => {
 		const { next } = planInstall(fixture());
 		assert.equal(isInstalled(next).complete, true);
 		assert.deepEqual(isInstalled(next).profilesWithTriggers, ["Default", "Hotkey Window", "Profile 3"]);
+	});
+});
+
+describe("planUninstall", () => {
+	test("reverses a recorded install completely", () => {
+		const before = fixture();
+		const install = planInstall(before);
+		const record = { workgroupId: WORKGROUP_ID, ...install.record };
+
+		// The record is what the CLI persists; the round trip must restore the original.
+		const uninstall = planUninstall(install.next, record);
+		assert.deepEqual(uninstall.next, before);
+		assert.equal(uninstall.steps.some((step: any ) => step.changed), true);
+	});
+
+	test("leaves the Session Status tool when it was already enabled", () => {
+		const prefs = fixture();
+		prefs.ToolbeltTools = ["Jobs", "Session Status"];
+		const install = planInstall(prefs);
+		assert.deepEqual(install.record.toolbeltAdded, []);
+
+		const uninstall = planUninstall(install.next, { workgroupId: WORKGROUP_ID, ...install.record });
+		assert.deepEqual(uninstall.next.ToolbeltTools, ["Jobs", "Session Status"]);
+		assert.equal(uninstall.steps.find((s: any) => s.id === "toolbelt").changed, false);
+	});
+
+	test("removes only our toolbelt addition, never a pre-existing tool", () => {
+		const prefs = fixture();
+		const install = planInstall(prefs);
+		const uninstall = planUninstall(install.next, { workgroupId: WORKGROUP_ID, ...install.record });
+		assert.deepEqual(uninstall.next.ToolbeltTools, ["Jobs"]);
+	});
+
+	test("without a record, removes our workgroup and pi triggers but keeps the tool", () => {
+		const install = planInstall(fixture());
+		const uninstall = planUninstall(install.next, null);
+		const workgroups = decodeWorkgroups(uninstall.next).list.map((w: any) => w.uniqueIdentifier);
+		assert.deepEqual(workgroups, ["builtin.claudeCode"]);
+		assert.deepEqual(uninstall.next.ToolbeltTools, ["Jobs", "Session Status"]);
+		const piTriggers = uninstall.next["New Bookmarks"].flatMap((p: any) =>
+			(p.Triggers ?? []).filter(isPiTrigger),
+		);
+		assert.deepEqual(piTriggers, []);
+	});
+
+	test("never touches Claude's workgroup or triggers", () => {
+		const install = planInstall(fixture());
+		const uninstall = planUninstall(install.next, { workgroupId: WORKGROUP_ID, ...install.record });
+		const workgroups = decodeWorkgroups(uninstall.next).list;
+		assert.equal(workgroups.some((w: any) => w.uniqueIdentifier === "builtin.claudeCode"), true);
+		const claude = uninstall.next["New Bookmarks"].flatMap((p: any) =>
+			(p.Triggers ?? []).filter((t: any) => t.eventParams?.jobName === "claude"),
+		);
+		assert.equal(claude.length, 1);
+	});
+
+	test("is idempotent: a second uninstall changes nothing", () => {
+		const install = planInstall(fixture());
+		const record = { workgroupId: WORKGROUP_ID, ...install.record };
+		const once = planUninstall(install.next, record);
+		const twice = planUninstall(once.next, record);
+		assert.equal(twice.steps.every((step: any) => !step.changed), true);
+	});
+
+	test("blocks instead of overwriting unreadable workgroups", () => {
+		const prefs = { ...fixture(), Workgroups: new TextEncoder().encode("{broken") };
+		const plan = planUninstall(prefs, null);
+		assert.equal(Boolean(plan.steps.find((s: any) => s.id === "workgroup")?.blocked), true);
 	});
 });

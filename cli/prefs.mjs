@@ -141,3 +141,27 @@ export async function durabilityCheck(predicate, domain = prefsDomain()) {
 	const current = await readPrefs(domain);
 	return { durable: predicate(current), current };
 }
+
+/** Installer's own record of what it changed. Absent means "not installed by us". */
+export function recordPath() {
+	return join(supportDir(), "record.json");
+}
+
+/** @returns {Promise<any | null>} */
+export async function readRecord() {
+	try {
+		const text = await readFile(recordPath(), "utf8");
+		return JSON.parse(text);
+	} catch {
+		return null;
+	}
+}
+
+export async function writeRecord(record) {
+	await mkdir(supportDir(), { recursive: true });
+	await writeFile(recordPath(), `${JSON.stringify(record, null, 2)}\n`);
+}
+
+export async function deleteRecord() {
+	await rm(recordPath(), { force: true });
+}

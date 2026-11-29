@@ -7,8 +7,8 @@
  * that our assumptions about a user's iTerm2 are wrong.
  */
 
-import { prefsDomain, readPrefs, writePrefs, supportDir } from "./prefs.mjs";
-import { isInstalled, planInstall, profiles, WORKGROUP_NAME } from "./plan.mjs";
+import { prefsDomain, readPrefs, writePrefs, supportDir, readRecord, writeRecord, deleteRecord, recordPath } from "./prefs.mjs";
+import { isInstalled, planInstall, planUninstall, profiles, WORKGROUP_ID, WORKGROUP_NAME } from "./plan.mjs";
 
 const tty = process.stdout.isTTY === true;
 const paint = (code) => (/** @type {string} */ text) => (tty ? `\x1b[${code}m${text}\x1b[0m` : text);
@@ -22,9 +22,10 @@ const cyan = paint("36");
 const USAGE = `${bold("pi-iterm2-status")} — iTerm2 integration for the Pi coding agent
 
 ${bold("Usage")}
-  npx pi-iterm2-status setup [options]     plan the install (writes only with --apply)
-  npx pi-iterm2-status status              what is currently installed
-  npx pi-iterm2-status profiles            list profiles and their trigger state
+  npx pi-iterm2-status setup [options]      plan the install (writes only with --apply)
+  npx pi-iterm2-status uninstall [options]  reverse it (writes only with --apply)
+  npx pi-iterm2-status status               what is currently installed
+  npx pi-iterm2-status profiles             list profiles and their trigger state
 
 ${bold("Options")}
   --apply                  actually write preferences (default: dry run)
@@ -157,12 +158,73 @@ async function commandSetup(flags) {
 	const result = await writePrefs(plan.next);
 	console.log(green("Preferences written and verified."));
 	if (result.backup) console.log(dim(`Backup: ${result.backup}`));
+	const previous = (await readRecord()) ?? {};
+	await writeRecord({
+		version: 1,
+		installedAt: new Date().toISOString(),
+		workgroupId: WORKGROUP_ID,
+		// Merge, so re-running setup never forgets an earlier addition.
+		toolbeltAdded: [...new Set([...(previous.toolbeltAdded ?? []), ...plan.record.toolbeltAdded])],
+		triggers: plan.record.triggers,
+		backup: result.backup ?? previous.backup ?? null,
+		recordPath: recordPath(),
+	});
+
 	console.log();
 	console.log(bold("Next"));
 	console.log("  • Press ⌘⇧B (or View > Toolbelt > Show Toolbelt) to show the toolbelt.");
 	console.log(`  • Enter the workgroup with Shell > Workgroups > ${WORKGROUP_NAME}.`);
 	console.log(dim("  • If a restart of iTerm2 is ever needed, the installer asks first; it never quits"));
 	console.log(dim("    iTerm2 on its own, because it may be running inside it."));
+	return 0;
+}
+
+async function commandUninstall(flags) {
+	const prefs = await readPrefs();
+	const record = await readRecord();
+	const plan = planUninstall(prefs, record);
+	const blocked = plan.steps.find((step) => step.blocked);
+
+	console.log(`${bold("Uninstall the iTerm2 integration for Pi")}   ${dim(`domain ${prefsDomain()}`)}`);
+	console.log();
+	if (!record) {
+		console.log(yellow("No record of a previous install."));
+		console.log(dim("Nothing will be removed that another tool might have added (the Session Status"));
+		console.log(dim("tool stays). Only the Pi workgroup and jobName=pi triggers are cleaned up."));
+		console.log();
+	}
+
+	console.log(bold("Plan"));
+	printPlan(plan);
+	console.log();
+
+	if (flags.json) {
+		console.log(JSON.stringify({ domain: prefsDomain(), steps: plan.steps }, null, 2));
+		return 0;
+	}
+	if (blocked) {
+		console.log(red(`Refusing to write: ${blocked.blocked}`));
+		console.log(dim("Nothing was changed."));
+		return 1;
+	}
+	if (plan.steps.every((step) => !step.changed)) {
+		console.log(green("Nothing to remove."));
+		await deleteRecord();
+		return 0;
+	}
+	if (!flags.apply) {
+		console.log(dim("Dry run: nothing was written."));
+		console.log(`Remove with:  ${bold("npx pi-iterm2-status uninstall --apply")}`);
+		return 0;
+	}
+
+	const result = await writePrefs(plan.next);
+	await deleteRecord();
+	console.log(green("Preferences written and verified."));
+	if (result.backup) console.log(dim(`Backup kept at: ${result.backup}`));
+	console.log(dim(`Removed record ${recordPath()}`));
+	console.log();
+	console.log(dim("The extension itself is removed separately: pi uninstall pi-iterm2-status"));
 	return 0;
 }
 
@@ -214,6 +276,8 @@ async function main() {
 		switch (parsed.command) {
 			case "setup":
 				return await commandSetup(parsed.flags);
+			case "uninstall":
+				return await commandUninstall(parsed.flags);
 			case "status":
 				return await commandStatus();
 			case "profiles":

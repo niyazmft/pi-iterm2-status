@@ -33,6 +33,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Auto-enter triggers**: the `matchType 113/114` enter/exit pair with
   `jobName = pi`, installed per profile in place of any existing pair, so
   repeated installs never stack duplicates.
+- **Uninstall** (`npx pi-iterm2-status uninstall [--apply]`) reverses exactly what
+  was added, using a small record of the install: our workgroup, our `jobName=pi`
+  triggers, and the Session Status tool *only* if this installer enabled it.
+  Without a record it removes only the workgroup and triggers, since it cannot
+  prove it added anything else. Verified to return a real preferences domain to
+  its exact prior state.
 - Writes are backed up, then read back and compared; a mismatch is rolled back
   from the backup instead of left half-applied. `PI_ITERM2_PREFS_DOMAIN` and
   `PI_ITERM2_STATUS_HOME` redirect the domain and backup directory so a full
