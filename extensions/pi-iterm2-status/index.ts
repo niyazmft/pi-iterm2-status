@@ -220,7 +220,12 @@ export default function piIterm2Status(pi: ExtensionAPI): void {
 
 	pi.on("tool_execution_end", async (event, ctx) => {
 		syncFromContext(ctx);
-		emit(machine.toolEnd(event.toolCallId), "PostToolUse");
+		// A failed tool gets iTerm2's own red error state via StopFailure; the next
+		// event returns the session to working.
+		emit(
+			event.isError ? machine.toolFailed(event.toolCallId, event.toolName) : machine.toolEnd(event.toolCallId),
+			event.isError ? "StopFailure" : "PostToolUse",
+		);
 	});
 
 	pi.on("ui_prompt_start", async (event, ctx) => {
@@ -278,12 +283,14 @@ export default function piIterm2Status(pi: ExtensionAPI): void {
 					ctx.ui.notify("No iTerm2 status layer is available in this session.", "warning");
 					return;
 				}
-				ctx.ui.notify("Cycling working → waiting → idle through the live layer…", "info");
+				ctx.ui.notify("Cycling working → waiting → error → done through the live layer…", "info");
 				emit({ status: "working", detail: "Running demo" }, "PreToolUse");
 				await new Promise((resolve) => setTimeout(resolve, 900));
 				emit({ status: "waiting", detail: "Needs approval: demo" }, "Notification");
 				await new Promise((resolve) => setTimeout(resolve, 900));
-				emit(machine.snapshot, "PostToolUse");
+				emit({ status: "error", detail: "Failed: demo" }, "StopFailure");
+				await new Promise((resolve) => setTimeout(resolve, 900));
+				emit({ status: "done", detail: "Demo finished." }, "Stop");
 				return;
 			}
 

@@ -12,6 +12,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   extension, so a checkout claimed itself even when Pi had recorded
   `npm:pi-iterm2-status`. They now report the entry Pi actually recorded.
 
+### Added
+
+- **Parity with iTerm2's own palette and states**, measured rather than guessed:
+  `working` amber `#ff9500`, `waiting` blue `#5f87ff`, `done` green `#00d75f`,
+  `error` red `#ff3b30`, `idle` grey `#888888`. The escape-sequence layers used to
+  paint working blue and waiting amber — the opposite of iTerm2 — so a Pi row looked
+  different from a Claude row whenever the hook layer was unavailable.
+- **A red `error` state for failed tools.** Pi reports `isError` on
+  `tool_execution_end`; that now maps to iTerm2's `StopFailure` event (the only way
+  to reach the red state) and to `Failed: <tool>` on this package's own layers,
+  instead of hiding inside `working` until the turn ended. An aborted turn also
+  reports `error`/`Stopped`.
+- **`done` is distinct from `idle`**: a finished turn is green `done`, a session
+  with nothing run is grey `idle`, matching what iTerm2 does for Claude.
+
 ### Changed
 
 - Housekeeping pass over the installer, no behaviour change: `it2` discovery and

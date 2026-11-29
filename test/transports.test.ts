@@ -41,7 +41,7 @@ describe("osc transport", () => {
 		assert.equal(transport.name, "osc");
 		assert.equal(transport.send({ status: "waiting", detail: "Needs approval: ls" }, "Notification"), true);
 		transport.clear();
-		assert.ok(chunks[0]!.includes("status=waiting;indicator=#f59e0b"));
+		assert.ok(chunks[0]!.includes("status=waiting;indicator=#5f87ff"));
 		assert.equal(chunks[1]!, "\u001b]21337;status=;indicator=;status-color=;detail=\u0007");
 	});
 });
@@ -57,9 +57,9 @@ describe("it2 transport", () => {
 			"--status",
 			"working",
 			"--dot-color",
-			"#3b82f6",
+			"#ff9500",
 			"--text-color",
-			"#3b82f6",
+			"#ff9500",
 			"--detail",
 			"Bash: ls",
 			"--session",

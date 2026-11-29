@@ -148,6 +148,24 @@ await fire("agent_settled", { aborted: false });
 await sleep(400);
 check("agent_settled shows the last line", { status: ["idle", "done"], detailIncludes: "All checks pass." });
 
+// A failed tool must surface as iTerm2's own red error state, not hide inside working.
+const failing = { toolCallId: "live-2", toolName: "bash", args: { command: "false" } };
+await fire("before_agent_start", { messageType: "user", prompt: "run it" });
+await fire("agent_start");
+await fire("tool_execution_start", failing);
+await sleep(250);
+await fire("tool_execution_end", { ...failing, isError: true });
+await sleep(400);
+check("tool_execution_end with isError", { status: ["error"] });
+
+await fire("tool_execution_start", { toolCallId: "live-3", toolName: "bash", args: { command: "true" } });
+await fire("tool_execution_end", { toolCallId: "live-3", toolName: "bash", args: { command: "true" }, isError: false });
+await sleep(300);
+check("the next tool returns it to working", { status: ["working"] });
+
+await fire("agent_settled", { aborted: false });
+await sleep(300);
+
 await commands.get("pi-iterm2-status")?.handler("", ctx);
 console.log(`--- /pi-iterm2-status ---\n${(notifications.at(-1) ?? "").split("\n").join("\n")}`);
 

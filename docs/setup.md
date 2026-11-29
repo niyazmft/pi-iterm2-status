@@ -437,6 +437,36 @@ writes.
 
 ---
 
+## 10b. The agent hook interface, measured
+
+`it2 handle-agent-hook` is what iTerm2's own Claude integration calls, so its
+behaviour is the specification. Probed live, one payload per event, reading back
+`it2 session get-status` after each:
+
+| `hook_event_name` | Resulting status | Dot | Detail from the payload |
+|---|---|---|---|
+| `PreToolUse`, `PostToolUse` | `working` | `#ff9500` amber | ignored |
+| `Notification` | `waiting` | `#5f87ff` blue | **`message` is shown** |
+| `PermissionRequest` | `waiting` | `#5f87ff` blue | **ignored** |
+| `StopFailure` | `error` | `#ff3b30` red | ignored |
+| `Stop` | `done` | `#00d75f` green | `last_assistant_message` is shown |
+| `SessionStart`, `SessionEnd` | `idle` | — | — |
+
+Two decisions follow directly from this table:
+
+- **Approvals use `Notification`, not `PermissionRequest`.** Both reach `waiting`,
+  but only `Notification` carries the text, and `Needs approval: <what>` is the whole
+  point of that row.
+- **A failed tool uses `StopFailure`.** It is the only event that produces the red
+  `error` state; the cost is that iTerm2 drops the detail, so the hook layer shows
+  the colour without the reason, while this package's own layers show
+  `Failed: <tool>`.
+
+The five colours are the ones baked into the app binary
+(`strings iTerm.app/Contents/MacOS/iTerm2`): amber `#ff9500`, blue `#5f87ff`, green
+`#00d75f`, red `#ff3b30`, grey `#888888`. `cli/verify.mjs`'s live probe relies on the
+same mechanism: write a sentinel detail, read it back, restore.
+
 ## 11. Known risks
 
 | Risk | Mitigation |

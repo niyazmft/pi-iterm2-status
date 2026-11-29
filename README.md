@@ -102,17 +102,19 @@ evidence — only an observable change is. A silent no-op disables the layer for
 the session and the next layer takes over; a failed call mid-session degrades the
 same way instead of retrying on every event.
 
-Because the layers render differently, the tab looks slightly different depending
-on which one is active — and that is deliberate. On the hook layer iTerm2 owns
-presentation (its own `idle`/`done` vocabulary and default colors, identical to a
-Claude row). On the `osc`/`it2` layers this package owns it:
+On the hook layer iTerm2 owns presentation. On the `osc`/`it2` layers this package
+does — using the same five colours, measured out of iTerm2's own binary
+(`strings iTerm.app/Contents/MacOS/iTerm2`) and confirmed against what
+`it2 handle-agent-hook` produces, so a Pi row cannot be told from a Claude row:
 
-| State | `hook` layer | `osc` / `it2` layers |
+| State | Dot | Meaning |
 |---|---|---|
-| working | `working`, amber dot | `working`, `#3b82f6` blue |
-| waiting | `waiting`, blue dot | `waiting`, `#f59e0b` amber |
-| idle | `done` (green) or `idle` | `idle`, `#6b7280` grey |
-| exit | `idle` | status cleared |
+| `working` | `#ff9500` amber | running a tool or thinking |
+| `waiting` | `#5f87ff` blue | a dialog needs your answer |
+| `done` | `#00d75f` green | the turn finished |
+| `error` | `#ff3b30` red | a tool failed |
+| `idle` | `#888888` grey | session open, nothing run yet |
+| exit | cleared | |
 
 ### Detail lines
 
@@ -135,7 +137,7 @@ setting is on.
 | Command | Does |
 |---|---|
 | `/pi-iterm2-status` | Doctor output: detected layer, why the hook layer is off, `it2` path, target session, ring owner, last state, and iTerm2's live status JSON |
-| `/pi-iterm2-status test` | Cycles `working → waiting → idle` through the live layer, so you can watch the toolbelt change |
+| `/pi-iterm2-status test` | Cycles `working → waiting → error → done` through the live layer, so you can watch the tab change |
 
 The CLI commands are in [Setup](#setup-workgroup-toolbelt-triggers) above.
 
@@ -170,8 +172,9 @@ Debugging only — the extension is zero-config:
 | `tool_execution_start` | working | `Bash: …`, `Edit: …`, `Search: …` |
 | `ui_prompt_start` (any `ctx.ui` dialog) | waiting | `Needs approval: <title>` |
 | `tool_call` on interactive tool names | waiting | `Needs approval: <tool>` |
+| `tool_execution_end` with `isError` | **error** | `Failed: <tool>` |
 | `tool_execution_end`, `ui_prompt_end` | back to the running tool, else `Thinking...` | |
-| `agent_settled` | idle | last assistant line, or `Stopped` when aborted |
+| `agent_settled` | `done` (green), or `error` when aborted | last assistant line, or `Stopped` |
 | `session_shutdown` | cleared (or `idle` on the hook layer) | |
 
 `agent_settled` is the only final idle signal: `agent_end` may still retry,
@@ -192,8 +195,9 @@ compact, or continue with queued messages, so it is not used.
   multi-pane Pi workgroup shows one row per pane.
 - **The workgroup and triggers need `setup`**, and iTerm2 must be restarted for
   them to appear; status alone needs neither.
-- **No `error` state yet** — Pi tool failures still read as `working`, then
-  `idle`/`done`. Tracked in `plan.md`.
+- **A failed tool shows red `error`** on the hook layer via iTerm2's `StopFailure`
+  event, and on this package's own layers with a `Failed: <tool>` detail. iTerm2
+  drops the detail on that event, so the hook layer shows the colour only.
 
 ## Verification
 

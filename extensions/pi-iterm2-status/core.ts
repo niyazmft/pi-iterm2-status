@@ -7,18 +7,28 @@
 
 import { basename } from "node:path";
 
-export type AgentStatus = "idle" | "working" | "waiting";
+export type AgentStatus = "idle" | "working" | "waiting" | "error" | "done";
 
 export interface Snapshot {
 	status: AgentStatus;
 	detail: string;
 }
 
-/** Dot and subtitle colors per state. Matches iTerm2's Claude Code integration. */
+/**
+ * Dot and subtitle colours per state, taken from iTerm2's own palette.
+ *
+ * These are measured, not chosen: `strings iTerm.app/Contents/MacOS/iTerm2` yields
+ * #ff9500 amber for working, #5f87ff blue for waiting, #00d75f green for done,
+ * #ff3b30 red for error and #888888 grey for idle, and `it2 handle-agent-hook`
+ * reproduces them exactly. Matching means a Pi row and a Claude row are
+ * indistinguishable, and that the escape-sequence layers agree with the hook layer.
+ */
 export const PALETTE: Record<AgentStatus, { dot: string; text: string }> = {
-	idle: { dot: "#6b7280", text: "#6b7280" },
-	working: { dot: "#3b82f6", text: "#3b82f6" },
-	waiting: { dot: "#f59e0b", text: "#f59e0b" },
+	idle: { dot: "#888888", text: "#888888" },
+	working: { dot: "#ff9500", text: "#ff9500" },
+	waiting: { dot: "#5f87ff", text: "#5f87ff" },
+	error: { dot: "#ff3b30", text: "#ff3b30" },
+	done: { dot: "#00d75f", text: "#00d75f" },
 };
 
 const ESC = "\x1b";
@@ -177,10 +187,21 @@ export class StatusMachine {
 		this.lastAssistant = text;
 	}
 
+	/**
+	 * A tool failed. iTerm2 has a real red `error` state, reached by the
+	 * `StopFailure` hook event, so a failure no longer hides inside `working`
+	 * until the turn happens to end.
+	 */
+	toolFailed(toolCallId: string, toolName: string): Snapshot {
+		this.activeTools.delete(toolCallId);
+		return this.set("error", `Failed: ${oneLine(toolName, DETAIL_LIMIT)}`);
+	}
+
+	/** A finished turn is `done` (green), not `idle` (grey): iTerm2 distinguishes them. */
 	settled(aborted: boolean): Snapshot {
 		this.runActive = false;
 		this.activeTools.clear();
-		return this.set("idle", aborted ? "Stopped" : this.idleDetail());
+		return this.set(aborted ? "error" : "done", aborted ? "Stopped" : this.idleDetail());
 	}
 
 	private idleDetail(): string {
@@ -268,6 +289,7 @@ export type HookEvent =
 	| "PreToolUse"
 	| "PostToolUse"
 	| "Notification"
+	| "StopFailure"
 	| "Stop";
 
 export interface HookPayloadInput {
@@ -292,6 +314,8 @@ export function hookPayload(input: HookPayloadInput): string {
 	};
 	if (input.toolName) payload.tool_name = input.toolName;
 	if (input.toolInput !== undefined) payload.tool_input = input.toolInput;
+	// Notification carries the reason in `message`; iTerm2's PermissionRequest event
+	// reaches the same waiting state but drops the text (measured, docs/setup.md §12).
 	if (input.event === "Notification") {
 		payload.notification_type = "permission_request";
 		payload.message = input.snapshot.detail;

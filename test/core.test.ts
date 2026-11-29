@@ -32,11 +32,11 @@ describe("sanitizing", () => {
 
 describe("escape sequences", () => {
 	test("statusSequence carries every field iTerm2 reads", () => {
-		assert.equal(statusSequence({ status: "working", detail: "Bash: rg foo" }), "\u001b]21337;status=working;indicator=#3b82f6;status-color=#3b82f6;detail=Bash: rg foo\u0007",);
+		assert.equal(statusSequence({ status: "working", detail: "Bash: rg foo" }), "\u001b]21337;status=working;indicator=#ff9500;status-color=#ff9500;detail=Bash: rg foo\u0007",);
 	});
 
 	test("detail cannot inject a second key or terminate the sequence", () => {
-		assert.equal(statusSequence({ status: "idle", detail: "a;b\u0007" }), "\u001b]21337;status=idle;indicator=#6b7280;status-color=#6b7280;detail=a,b\u0007",);
+		assert.equal(statusSequence({ status: "idle", detail: "a;b\u0007" }), "\u001b]21337;status=idle;indicator=#888888;status-color=#888888;detail=a,b\u0007",);
 	});
 
 	test("clearSequence empties every field", () => {
@@ -89,6 +89,34 @@ describe("assistantText", () => {
 	});
 });
 
+describe("failed tools", () => {
+	test("a failed tool becomes the error state, naming the tool", () => {
+		const machine = new StatusMachine();
+		machine.runStart();
+		machine.toolStart("t1", "bash", { command: "false" });
+		assert.deepEqual(machine.toolFailed("t1", "bash"), { status: "error", detail: "Failed: bash" });
+	});
+
+	test("the failure does not linger: the next tool resumes working", () => {
+		const machine = new StatusMachine();
+		machine.runStart();
+		machine.toolStart("t1", "bash", { command: "false" });
+		machine.toolFailed("t1", "bash");
+		machine.toolStart("t2", "read", { path: "/tmp/x" });
+		assert.equal(machine.snapshot.status, "working");
+	});
+
+	test("renders red, so a failure cannot be mistaken for progress", () => {
+		const sequence = statusSequence({ status: "error", detail: "Failed: bash" });
+		assert.ok(sequence.includes("status=error;indicator=#ff3b30;status-color=#ff3b30"));
+	});
+
+	test("a finished turn is done and green, distinct from an idle session", () => {
+		assert.ok(statusSequence({ status: "done", detail: "" }).includes("status=done;indicator=#00d75f"));
+		assert.ok(statusSequence({ status: "idle", detail: "" }).includes("status=idle;indicator=#888888"));
+	});
+});
+
 describe("StatusMachine", () => {
 	test("walks a full turn", () => {
 		const machine = new StatusMachine();
@@ -99,16 +127,16 @@ describe("StatusMachine", () => {
 			detail: "Bash: ls",
 		});
 		assert.deepEqual(machine.toolEnd("t1"), { status: "working", detail: "Thinking..." });
-		assert.deepEqual(machine.settled(false), { status: "idle", detail: "" });
+		assert.deepEqual(machine.settled(false), { status: "done", detail: "" });
 	});
 
 	test("an aborted run says so, a clean one shows the last message", () => {
 		const machine = new StatusMachine();
 		machine.noteAssistant("All tests pass.");
 		machine.runStart();
-		assert.equal(machine.settled(true).detail, "Stopped");
+		assert.deepEqual(machine.settled(true), { status: "error", detail: "Stopped" });
 		machine.runStart();
-		assert.deepEqual(machine.settled(false), { status: "idle", detail: "All tests pass." });
+		assert.deepEqual(machine.settled(false), { status: "done", detail: "All tests pass." });
 	});
 
 	test("a dialog during a tool resumes the tool, not 'Thinking'", () => {
@@ -237,7 +265,10 @@ describe("hook payload", () => {
 });
 
 test("the palette matches iTerm2's Claude Code integration", () => {
-	assert.equal(PALETTE.idle.dot, "#6b7280");
-	assert.equal(PALETTE.working.dot, "#3b82f6");
-	assert.equal(PALETTE.waiting.dot, "#f59e0b");
+	// Measured from iTerm2's own binary and reproduced by `it2 handle-agent-hook`.
+	assert.equal(PALETTE.working.dot, "#ff9500");
+	assert.equal(PALETTE.waiting.dot, "#5f87ff");
+	assert.equal(PALETTE.error.dot, "#ff3b30");
+	assert.equal(PALETTE.done.dot, "#00d75f");
+	assert.equal(PALETTE.idle.dot, "#888888");
 });

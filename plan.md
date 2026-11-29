@@ -15,7 +15,7 @@ Node 26.13.1):
 | Check | Command | Result |
 |---|---|---|
 | Typecheck | `npm run typecheck` | 0 errors (strict, `noUncheckedIndexedAccess`, `noUnusedLocals`) |
-| Unit tests | `npm test` | 131 pass / 0 fail (39 extension, 92 installer) |
+| Unit tests | `npm test` | 135 pass / 0 fail (43 extension, 92 installer) |
 | Live verification | `npm run verify` | all checks pass, on the **`hook`** layer, against a real iTerm2 session |
 
 The live run observed this exact sequence from iTerm2's own
