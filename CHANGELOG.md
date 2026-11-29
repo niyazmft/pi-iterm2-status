@@ -29,6 +29,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- README cut from 274 lines to a one-screen overview: what it does, the feature list,
+  install, the command table, and links to `docs/` for the rest. The preview image is
+  no longer embedded in the README (it still ships as the package gallery image).
 - Housekeeping pass over the installer, no behaviour change: `it2` discovery and
   session targeting moved into `shared/it2.mjs` so the extension and the CLI cannot
   drift; `main.mjs` is now just argument parsing and dispatch, with one file per
