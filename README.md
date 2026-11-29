@@ -1,5 +1,7 @@
 # pi-iterm2-status
 
+![The Pi workgroup in iTerm2: Chat, Diff and Review one click apart](docs/preview.png)
+
 Native **iTerm2 Session Status**, tab subtitle, tab dot and progress ring for the
 [Pi coding agent](https://github.com/badlogic/pi-mono) — zero configuration.
 
