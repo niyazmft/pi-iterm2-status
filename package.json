@@ -27,6 +27,7 @@
   "files": [
     "extensions",
     "cli",
+    "docs",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
@@ -46,5 +47,13 @@
       "name": "node",
       "version": ">=22.18"
     }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/niyazmft/pi-iterm2-status.git"
+  },
+  "homepage": "https://github.com/niyazmft/pi-iterm2-status#readme",
+  "bugs": {
+    "url": "https://github.com/niyazmft/pi-iterm2-status/issues"
   }
 }
