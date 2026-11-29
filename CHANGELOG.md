@@ -30,8 +30,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - README cut from 274 lines to a one-screen overview: what it does, the feature list,
-  install, the command table, and links to `docs/` for the rest. The preview image is
-  no longer embedded in the README (it still ships as the package gallery image).
+  the guided setup, install, the command table, and links to `docs/` for the rest. The
+  preview image is no longer embedded (it still ships as the package gallery image),
+  and iTerm2 is now linked beside Pi in the opening line.
+- `docs/install.md` leads with the npm route and keeps the checkout route for
+  development or offline machines; `CONTRIBUTING.md` records the process the ruleset
+  enforces (branch, PR, green `test`, squash-merge) and the release steps.
 - Housekeeping pass over the installer, no behaviour change: `it2` discovery and
   session targeting moved into `shared/it2.mjs` so the extension and the CLI cannot
   drift; `main.mjs` is now just argument parsing and dispatch, with one file per
@@ -40,10 +44,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   instead of being reachable only through a real terminal; the 682-line test file was
   split by area; and a dead function encoding the abandoned "write, then check
   whether iTerm2 kept it" approach was deleted.
-- README rewritten against what the tool now does: the guided setup, the
-  non-interactive flags, `verify`, and the fact that only *status* needs no
-  configuration. `docs/install.md` leads with the npm route and keeps the checkout
-  route for development or offline machines.
 
 ## [0.1.2] — 2026-11-29
 
