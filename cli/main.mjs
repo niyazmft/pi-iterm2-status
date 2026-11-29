@@ -140,7 +140,10 @@ async function relaunch(action, domain, options) {
 	console.log();
 	console.log(bold("iTerm2 will now close."));
 	console.log("  The changes are applied while it is closed, then it reopens by itself.");
-	console.log(dim(`  This terminal session ends with it. Log: ${relaunchLogPath()}`));
+	if (process.env.TERM_PROGRAM === "iTerm.app") {
+		console.log(dim("  This terminal session ends with it."));
+	}
+	console.log(dim(`  Log: ${relaunchLogPath()}`));
 	console.log();
 	if (!(await isItermRunning())) {
 		console.log(yellow("iTerm2 does not look like it is running, so the worker will apply immediately."));
