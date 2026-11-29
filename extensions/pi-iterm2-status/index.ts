@@ -14,6 +14,7 @@
  */
 
 import { appendFileSync } from "node:fs";
+import { readProbeCache, writeProbeCache } from "./probe-cache.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -46,6 +47,7 @@ import {
 const DEBOUNCE_MS = 60;
 const INTERACTIVE_TOOL = /^(ask|confirm|approve|request|prompt|question|elicit)/i;
 const LOG_PATH = join(homedir(), ".pi", "agent", "pi-iterm2-status.log");
+const PROBE_CACHE_PATH = join(homedir(), ".pi", "agent", "pi-iterm2-status.probe.json");
 
 interface ProbeState {
 	probed: boolean;
@@ -182,6 +184,7 @@ export default function piIterm2Status(pi: ExtensionAPI): void {
 			}),
 		});
 		hook = { probed: true, ready: result.ready, reason: result.reason };
+		writeProbeCache(PROBE_CACHE_PATH, it2Path, result.ready, result.reason);
 		debug(`probe: ${result.reason}`);
 	}
 
@@ -193,12 +196,21 @@ export default function piIterm2Status(pi: ExtensionAPI): void {
 
 	pi.on("session_start", async (_event, ctx) => {
 		syncFromContext(ctx);
+		debug(`session_start: mode=${mode} tty=${Boolean(process.stdout.isTTY)} inIterm2=${inIterm2}`);
 		ringEnabled = shouldEmitRing(
 			typeof pi.getSettings === "function" ? readShowTerminalProgress(pi.getSettings()) : undefined,
 		);
-		// Probe before announcing anything: it writes through the hook layer, and a
-		// probe that landed after the first idle would leave the tab on "working".
-		await runProbe();
+		// The verdict is cached against the it2 binary, so this usually costs nothing.
+		// When it is not cached, probing first is deliberate: it writes through the hook
+		// layer, and a probe landing after the first idle would leave the tab on
+		// "working".
+		const cached = it2Path ? readProbeCache(PROBE_CACHE_PATH, it2Path) : null;
+		if (cached) {
+			hook = { probed: true, ready: cached.ready, reason: `cached: ${cached.reason}` };
+			debug(`probe skipped: ${cached.reason}`);
+		} else {
+			await runProbe();
+		}
 		transport = buildTransport();
 		emit(machine.reset(), "SessionStart");
 	});

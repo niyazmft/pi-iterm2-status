@@ -201,6 +201,16 @@ export interface ProbeResult {
  * The hook schema is undocumented, so "the binary exited 0" is not evidence —
  * only an observable change is. A silent no-op disables the layer for the session.
  */
+/**
+ * Prove the hook layer works by watching the status actually change.
+ *
+ * Three `it2` calls is not laziness: the payload carries a detail only for
+ * `Notification` and `Stop`, so a cheaper "write a sentinel and read it back" probe
+ * would have to use a different event than the one Pi sends at prompt time. Comparing
+ * the status before and after proves the engine acted on *this* payload without
+ * changing which event is exercised. The cost is hidden by `probe-cache.ts`, which
+ * makes it a once-per-iTerm2-build expense rather than a per-session one.
+ */
 export async function probeHook(
 	runner: Runner,
 	it2Path: string,

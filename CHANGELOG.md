@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.4] — 2026-11-29
+
+### Fixed
+
+- **Pi no longer waits for the transport probe on every start.** Verifying that
+  iTerm2's hook layer works costs three `it2` subprocesses — about 0.7s, measured at
+  roughly 0.21s per call — and it ran on every session start, which is the delay
+  people noticed after installing. The verdict is now cached against the `it2`
+  binary's identity (path, size, mtime), so it is paid once per iTerm2 build: a new
+  iTerm2 replaces the binary and triggers a fresh probe. A *negative* verdict expires
+  after an hour, because the Python API can be enabled without changing the binary and
+  a stale "no" would keep the better layer off indefinitely.
+
 ## [0.1.3] — 2026-11-29
 
 ### Fixed
