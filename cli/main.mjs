@@ -20,6 +20,7 @@ import { packageInfo, readPackages, isInstalled as isExtensionInstalled } from "
 import { profileChoices, summarize, WILL_NOT_TOUCH } from "./summary.mjs";
 import { bold, confirm, dim, green, interactive, multiSelect, note, red, yellow } from "./ui.mjs";
 import {
+	clearPending,
 	isItermRunning,
 	quitIterm,
 	readLastRun,
@@ -162,7 +163,24 @@ async function relaunch(action, domain, options) {
 	if (process.env.TERM_PROGRAM === "iTerm.app") console.log(dim("  This terminal session ends with it."));
 	console.log(dim(`  Worker pid ${pid}. Log: ${relaunchLogPath()}`));
 	console.log(dim("  Afterwards: npx pi-iterm2-status status"));
-	await quitIterm();
+	try {
+		await quitIterm();
+	} catch {
+		// iTerm2 refused, or macOS asked for confirmation and it was declined. Leave
+		// nothing staged: a worker still waiting would apply the change later, behind
+		// the user's back, the next time iTerm2 happened to quit.
+		await clearPending();
+		try {
+			process.kill(pid, "SIGTERM");
+		} catch {
+			// already gone
+		}
+		console.log();
+		console.log(yellow("iTerm2 did not quit — nothing was changed."));
+		console.log("  If a confirmation appeared, choose Quit and run this again.");
+		console.log(`  Or quit iTerm2 yourself, then: ${bold("npx pi-iterm2-status setup --apply")}`);
+		return 1;
+	}
 	return 0;
 }
 
