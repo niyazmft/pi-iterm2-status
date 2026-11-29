@@ -12,6 +12,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   extension, so a checkout claimed itself even when Pi had recorded
   `npm:pi-iterm2-status`. They now report the entry Pi actually recorded.
 
+### Changed
+
+- README rewritten against what the tool now does: the guided setup, the
+  non-interactive flags, `verify`, and the fact that only *status* needs no
+  configuration. `docs/install.md` leads with the npm route and keeps the checkout
+  route for development or offline machines.
+
 ## [0.1.2] — 2026-11-29
 
 ### Added

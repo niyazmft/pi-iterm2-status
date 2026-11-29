@@ -1,9 +1,14 @@
 # pi-iterm2-status
 
+[![npm](https://img.shields.io/npm/v/pi-iterm2-status)](https://www.npmjs.com/package/pi-iterm2-status)
+[![ci](https://github.com/niyazmft/pi-iterm2-status/actions/workflows/ci.yml/badge.svg)](https://github.com/niyazmft/pi-iterm2-status/actions/workflows/ci.yml)
+
 ![The Pi workgroup in iTerm2: Chat, Diff and Review one click apart](docs/preview.png)
 
 Native **iTerm2 Session Status**, tab subtitle, tab dot and progress ring for the
-[Pi coding agent](https://github.com/badlogic/pi-mono) — zero configuration.
+[Pi coding agent](https://github.com/badlogic/pi-mono). Status needs no
+configuration at all; the workgroup, the sidebar tool and the auto-enter triggers
+are one guided `setup` away.
 
 Pi sessions show up in iTerm2's Session Status tool and the Cockpit exactly like
 Claude Code sessions do: a colored dot, a state word (`working`, `waiting`,
@@ -23,30 +28,47 @@ View > Toolbelt > Session Status
 pi install npm:pi-iterm2-status
 ```
 
-Then reload the session (`/reload`) or restart Pi. From a checkout:
+Then reload the session (`/reload`) or restart Pi. Also installable from git or a
+checkout:
 
 ```bash
-pi install git:github.com/<you>/pi-iterm2-status
+pi install git:github.com/niyazmft/pi-iterm2-status
 pi --no-extensions -e /path/to/pi-iterm2-status     # try without installing
 ```
 
 ### Setup (workgroup, toolbelt, triggers)
 
 ```bash
-npx pi-iterm2-status setup          # prints every change it would make
-npx pi-iterm2-status setup --apply  # writes them
+npx pi-iterm2-status setup
 ```
 
-Adds a **Pi** workgroup (Chat / Diff / Review), enables the Session Status tool,
-and installs enter/exit triggers so the workgroup opens when `pi` starts. Plans
-first, writes only with `--apply`, and backs up your preferences before the first
-change. `npx pi-iterm2-status status` shows what is installed, and
-`npx pi-iterm2-status verify` checks the whole chain — including a real status
-round trip when run from a session inside iTerm2. Needs Python API
-for none of this — see `docs/setup.md`.
+It reads your preferences, prints exactly what it will change, asks one yes/no,
+asks which profiles should auto-enter the workgroup, and finally offers to close
+iTerm2 so the change is applied while it is shut — which is the only ordering that
+sticks, because iTerm2 reads workgroups once at launch and rewrites a profile's
+triggers from memory whenever it saves. It backs up your preferences before the
+first change and installs this package into Pi if it is missing.
+
+Non-interactive, in scripts:
+
+| Command | Does |
+|---|---|
+| `npx pi-iterm2-status setup --yes` | accept every default, ask nothing |
+| `npx pi-iterm2-status setup --relaunch` | apply, closing iTerm2 if needed |
+| `npx pi-iterm2-status setup --apply` | write now, without closing iTerm2 (triggers may be lost) |
+| `npx pi-iterm2-status setup --advanced` | also enable iTerm2's Python API, so iTerm2 owns the status wording and palette |
+| `npx pi-iterm2-status uninstall` | reverse exactly what was added |
+| `npx pi-iterm2-status status` | what is installed right now |
+| `npx pi-iterm2-status verify` | whether it actually works |
+
+None of this needs the Python API; without it the extension writes escape
+sequences itself. Design notes, measurements and the reasoning: `docs/setup.md`.
 
 Enable the sidebar once, if you have not already:
-**View > Toolbelt > Show Toolbelt**, then **View > Toolbelt > Session Status**.
+**View > Toolbelt > Show Toolbelt**, then **View > Toolbelt → Session Status**.
+
+Full steps — a checkout install, removal, and what to do when something is wrong —
+are in [docs/install.md](docs/install.md).
 
 ## Requirements
 
@@ -56,8 +78,9 @@ Enable the sidebar once, if you have not already:
 | `osc` (fallback) | iTerm2 only — no API, no `it2`, no subprocess |
 | `it2` (last resort) | Python API enabled |
 
-There is no configuration file and no setup step. The extension picks the best
-layer it can verify and degrades silently.
+The extension itself needs no configuration file and no setup: it picks the best
+layer it can verify and degrades silently. The installer keeps one small record of
+what it changed, so `uninstall` can reverse exactly that and nothing else.
 
 ## How it works
 
@@ -114,6 +137,8 @@ setting is on.
 | `/pi-iterm2-status` | Doctor output: detected layer, why the hook layer is off, `it2` path, target session, ring owner, last state, and iTerm2's live status JSON |
 | `/pi-iterm2-status test` | Cycles `working → waiting → idle` through the live layer, so you can watch the toolbelt change |
 
+The CLI commands are in [Setup](#setup-workgroup-toolbelt-triggers) above.
+
 ## Checking an install
 
 ```bash
@@ -165,6 +190,8 @@ compact, or continue with queued messages, so it is not used.
   itself and `osc` takes over.
 - **A workgroup needs no changes**: each pane reports its own session, so a
   multi-pane Pi workgroup shows one row per pane.
+- **The workgroup and triggers need `setup`**, and iTerm2 must be restarted for
+  them to appear; status alone needs neither.
 - **No `error` state yet** — Pi tool failures still read as `working`, then
   `idle`/`done`. Tracked in `plan.md`.
 
@@ -173,9 +200,12 @@ compact, or continue with queued messages, so it is not used.
 ```bash
 npm install
 npm run typecheck     # strict tsc, no emit
-npm test              # 72 unit tests on node:test, no iTerm2 needed
+npm test              # 110 unit tests on node:test, no iTerm2 needed
 npm run verify        # live: drives real events, asserts it2 get-status
 ```
+
+`npm run verify` is the development harness in `test/live-verify.ts`; the shipped
+equivalent is `npx pi-iterm2-status verify`.
 
 Development needs **Node 22.18+** — `node --test` runs the TypeScript tests
 directly via built-in type stripping, so there is no build step and no test
@@ -193,17 +223,26 @@ extensions/pi-iterm2-status/
   transports.ts   the three layers, the probe, it2 discovery, session targeting
   index.ts        Pi event wiring, coalescing, commands
 cli/
-  bplist.mjs      binary plist reader/writer (lossless prefs I/O)
+  main.mjs        setup / uninstall / status / verify / profiles
+  plan.mjs        pure installer planning: workgroup, triggers, toolbelt, Python API
+  summary.mjs     pure presentation: what changes, what is already in place
+  ui.mjs          raw-mode prompts and the profile picker, degrades without a TTY
+  apply.mjs       apply and reverse, shared by the CLI and the worker below
+  relaunch.mjs    quit/wait/reopen helpers and the staged-install record
+  apply-pending.mjs  detached worker that applies while iTerm2 is closed
   prefs.mjs       defaults export/import, backup, verify, rollback
-  plan.mjs        pure installer planning: workgroup, triggers, toolbelt
+  bplist.mjs      binary plist reader/writer (lossless prefs I/O)
+  pi.mjs          Pi's package record, and installing this package into it
+  verify.mjs      static checks plus a live status round trip
   equal.mjs       structural equality for plist values
-  main.mjs        setup / status / profiles
 test/
-  cli.test.ts         CLI tests (bplist, plan, triggers)
+  cli.test.ts         installer tests (plist, plan, triggers, verify)
   core.test.ts        pure-logic tests
   transports.test.ts  layer tests with a fake runner
-  live-verify.ts      manual run against real iTerm2
+  live-verify.ts      development harness against real iTerm2
 docs/setup.md     installer design, empirical findings, decisions
+docs/install.md   install and removal steps, with and without npm
+docs/preview.png  gallery preview
 plan.md           roadmap, empirical findings, and what cannot be done
 CHANGELOG.md
 ```
