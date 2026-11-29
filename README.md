@@ -3,7 +3,7 @@
 [![npm](https://img.shields.io/npm/v/pi-iterm2-status)](https://www.npmjs.com/package/pi-iterm2-status)
 [![ci](https://github.com/niyazmft/pi-iterm2-status/actions/workflows/ci.yml/badge.svg)](https://github.com/niyazmft/pi-iterm2-status/actions/workflows/ci.yml)
 
-![The Pi workgroup in iTerm2: Chat, Diff and Review one click apart](docs/preview.png)
+![The Pi workgroup in iTerm2: Chat, Diff and Review one click apart](https://raw.githubusercontent.com/niyazmft/pi-iterm2-status/main/docs/preview.png)
 
 Native **iTerm2 Session Status**, tab subtitle, tab dot and progress ring for the
 [Pi coding agent](https://github.com/badlogic/pi-mono). Status needs no
