@@ -32,7 +32,16 @@ async function applyNow(action, options) {
 	}
 	if (action === "setup") nextSteps();
 	else {
-		console.log(dim("The Python API setting is left as it was: other tools may rely on it."));
+		// iTerm2's own uninstaller asks about the API because other integrations may now
+		// depend on it. We never ask, and never switch it off: a "no" there could break
+		// Claude's integration. We only say what we did.
+		console.log(
+			dim(
+				result.advanced
+					? "This installer enabled iTerm2's Python API (--advanced) and leaves it on, since other tools may use it. Turn it off in Settings > General > Magic if nothing else needs it."
+					: "The Python API setting is left as it was: other tools may rely on it.",
+			),
+		);
 		console.log(dim("The extension itself is removed separately: pi uninstall pi-iterm2-status"));
 	}
 	return 0;

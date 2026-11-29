@@ -8,6 +8,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`setup --apply` / `--yes` / `--relaunch` crashed** with `printProfiles is not
+  defined`. Splitting `main.mjs` into `cli/commands/` in 0.1.3 dropped an import from the
+  non-guided path, and the smoke test missed it because it ran against an already
+  installed domain that returned before reaching the call. The guided flow was never
+  affected. A new macOS-only test now runs every command against a throwaway
+  preferences domain, which is what would have caught it.
 - **Pi no longer waits for the transport probe on every start.** Verifying that
   iTerm2's hook layer works costs three `it2` subprocesses — about 0.7s, measured at
   roughly 0.21s per call — and it ran on every session start, which is the delay
@@ -19,6 +25,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- `status` and `verify` now name the repair command, `setup --relaunch`, instead of a
+  bare "run setup" — advice that would have written while iTerm2 runs, where iTerm2 then
+  discards it.
 - README now says what the design follows: iTerm2's own
   [Claude Code integration](https://iterm2.com/claude-code-integration.html). A parity
   table in `docs/setup.md` maps each of its installer steps to ours and names the two
