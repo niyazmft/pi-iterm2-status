@@ -3,9 +3,10 @@
 [![npm](https://img.shields.io/npm/v/pi-iterm2-status)](https://www.npmjs.com/package/pi-iterm2-status)
 [![ci](https://github.com/niyazmft/pi-iterm2-status/actions/workflows/ci.yml/badge.svg)](https://github.com/niyazmft/pi-iterm2-status/actions/workflows/ci.yml)
 
-Native **iTerm2 Session Status** for the [Pi coding agent](https://github.com/badlogic/pi-mono).
-Pi sessions appear in iTerm2's Session Status tool exactly like Claude Code sessions:
-a coloured dot, a state word, and a detail line naming what it is doing.
+Native **Session Status** in [iTerm2](https://iterm2.com) for the
+[Pi coding agent](https://github.com/badlogic/pi-mono). Pi sessions appear in iTerm2's
+Session Status tool exactly like Claude Code sessions: a coloured dot, a state word,
+and a detail line naming what it is doing.
 
 ```
 View → Toolbelt → Session Status
