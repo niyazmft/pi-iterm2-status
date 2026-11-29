@@ -5,9 +5,10 @@ guided flow is designed, not built.** Six decisions were made with the owner;
 this file is the contract for the installer work. What exists today is
 `cli/bplist.mjs`, `cli/equal.mjs`, `cli/prefs.mjs`, `cli/plan.mjs` and
 `cli/main.mjs` — `setup`, `uninstall`, `status`, `profiles`, each writing only
-with `--apply` — covered by `test/cli.test.ts`. Implemented: the guided
-flow (`cli/ui.mjs`, `cli/summary.mjs`), `--relaunch` (§6), install and uninstall.
-Still missing: the extension-install step, `--advanced` and `verify`.
+with `--apply` — covered by `test/cli.test.ts`. Implemented: the guided flow
+(`cli/ui.mjs`, `cli/summary.mjs`), `--relaunch` (§6), install and uninstall, the
+Pi-extension install step (`cli/pi.mjs`) and `--advanced` (the Python API).
+Still missing: `verify` (a live end-to-end check) and publishing.
 
 Verified end to end, both on a throwaway domain seeded from real preferences and
 on the authoring machine's real preferences:
@@ -140,9 +141,14 @@ Then, one numbered step at a time:
 
 1. **Preflight** — macOS, iTerm2 installed, `pi` on `PATH`, preferences readable.
    Abort with a specific reason rather than half-installing.
-2. **Extension** — detect whether `pi-iterm2-status` is already installed
-   (`pi list`, else `~/.pi/agent/npm`); offer `pi install npm:pi-iterm2-status`.
-   Skippable, remembered if the user declines.
+2. **Extension** — detect whether the package is installed by reading Pi's own
+   record of it (`~/.pi/agent/settings.json` → `packages`, which holds source
+   strings such as `npm:pi-subagents` or a path). If missing, run
+   `pi install <source>`, where the source is `npm:<name>` when this package lives
+   under `node_modules` and its own directory path for a checkout.
+   **Exit code 0 is not treated as success**: Pi's settings are re-read and the
+   package must actually be listed, otherwise the step reports failure and prints
+   the command to run by hand.
 3. **Toolbelt** — add `"Session Status"` to `ToolbeltTools` if absent. Showing
    the toolbelt *itself* is a per-window state that only takes effect after
    iTerm2 re-reads preferences, so this step ends with `⌘⇧B` as the one manual
@@ -151,12 +157,15 @@ Then, one numbered step at a time:
    or removes `builtin.claudeCode`.
 5. **Triggers** — interactive profile multi-select (§5); write the trigger pair
    for `jobName = pi` into each chosen profile.
-6. **Record + verify** — write `~/.pi/agent/pi-iterm2-status.json`, re-read
-   prefs and assert every intended change is present, then stage the live check
-   (§6).
+6. **Record + verify** — write the record, re-read prefs and assert every intended
+   change is present, then finish through the relaunch path (§6).
 
-`--advanced` adds a step 7: enable `EnableAPIServer`, pin `transport: "hook"`
-in the record, and stage the relaunch (§6).
+`--advanced` adds a step: set `EnableAPIServer = 1`, which is what lets iTerm2 own
+the status wording, palette and background-task counts instead of us writing escape
+sequences. It takes effect on iTerm2's next launch (macOS asks the user to confirm
+the API), so it should go through `--relaunch`; the extension's own probe then
+picks the `hook` layer on the next Pi session and silently falls back to `osc` if
+the API is not actually listening. The choice is recorded in the record file.
 
 ---
 
@@ -316,6 +325,8 @@ Almost none, deliberately.
     "toolbeltAdded": ["Session Status"],
     "triggers": [{ "profileGuid": "GUID-A", "profileName": "Default",
                    "createdKey": true }],
+    "advanced": false,
+    "extension": { "ok": true, "source": "/path/to/checkout" },
     "backup": "…/backups/2026-11-29T…-com.googlecode.iterm2.plist" }
   ```
   `toolbeltAdded` and `createdKey` exist so uninstall can reverse *exactly* what

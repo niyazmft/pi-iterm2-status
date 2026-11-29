@@ -23,6 +23,7 @@ import {
 	profiles,
 } from "../cli/plan.mjs";
 import { clearPending, readLastRun, readPending, stagePending, writeLastRun } from "../cli/relaunch.mjs";
+import { isInstalled as isExtensionInstalled } from "../cli/pi.mjs";
 import { profileChoices, summarize } from "../cli/summary.mjs";
 
 describe("bplist", () => {
@@ -463,5 +464,68 @@ describe("summary", () => {
 		);
 		assert.equal(choices[0]!.note, "already has pi triggers");
 		assert.equal(choices[1]!.note, "");
+	});
+});
+
+describe("extension detection", () => {
+	const info = { name: "pi-iterm2-status", dir: "/repo/pi-iterm2-status", source: "/repo/pi-iterm2-status", fromRegistry: false };
+
+	test("matches the source string it would install", () => {
+		assert.equal(isExtensionInstalled(["/repo/pi-iterm2-status"], info), true);
+	});
+
+	test("tolerates a trailing slash on a path", () => {
+		assert.equal(isExtensionInstalled(["/repo/pi-iterm2-status/"], info), true);
+	});
+
+	test("matches the registry form, with or without a version", () => {
+		assert.equal(isExtensionInstalled(["npm:pi-iterm2-status"], info), true);
+		assert.equal(isExtensionInstalled(["npm:pi-iterm2-status@1.2.3"], info), true);
+	});
+
+	test("does not match unrelated packages, even with a similar name", () => {
+		assert.equal(isExtensionInstalled([], info), false);
+		assert.equal(isExtensionInstalled(["npm:pi-subagents", "git:github.com:x/y"], info), false);
+	});
+});
+
+describe("plan steps for the extension and the Python API", () => {
+	const base = () => ({ "New Bookmarks": [{ Name: "Default", Guid: "G1" }] });
+
+	test("offers to install a missing extension", () => {
+		const plan = planInstall(base(), { extensionInstalled: false, extensionSource: "/repo" });
+		const step = plan.steps.find((s: any) => s.id === "extension")!;
+		assert.equal(step.changed, true);
+		assert.ok(step.details[0]!.includes("/repo"));
+		assert.equal(plan.steps[0]!.id, "extension", "the extension step comes first");
+	});
+
+	test("says nothing to do when the extension is already installed", () => {
+		const plan = planInstall(base(), { extensionInstalled: true, extensionSource: "/repo" });
+		assert.equal(plan.steps.find((s: any) => s.id === "extension")!.changed, false);
+	});
+
+	test("omits the extension step when the caller did not look it up", () => {
+		const plan = planInstall(base());
+		assert.equal(plan.steps.some((s: any) => s.id === "extension"), false);
+	});
+
+	test("--advanced enables the Python API and says a restart is needed", () => {
+		const plan = planInstall(base(), { advanced: true });
+		const step = plan.steps.find((s: any) => s.id === "python-api")!;
+		assert.equal(step.changed, true);
+		assert.ok(step.details[0]!.includes("restart"));
+		assert.equal(plan.next.EnableAPIServer, 1);
+	});
+
+	test("--advanced leaves an already enabled Python API alone", () => {
+		const prefs = { ...base(), EnableAPIServer: 1 };
+		const plan = planInstall(prefs, { advanced: true });
+		assert.equal(plan.steps.find((s: any) => s.id === "python-api")!.changed, false);
+		assert.equal(plan.next.EnableAPIServer, 1, "left as it was");
+	});
+
+	test("the Python API step does not appear without --advanced", () => {
+		assert.equal(planInstall(base()).steps.some((s: any) => s.id === "python-api"), false);
 	});
 });

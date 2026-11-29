@@ -165,8 +165,17 @@ const clone = (value) => structuredClone(value);
  * Compute the full install plan.
  *
  * @param {any} prefs parsed preferences
- * @param {{ profileGuids?: string[] | null, reviewCommand?: string, workgroup?: boolean }} [options]
- *   `profileGuids: null` means every profile; `workgroup: false` skips the workgroup step.
+ * @param {{
+ *   profileGuids?: string[] | null,
+ *   reviewCommand?: string,
+ *   workgroup?: boolean,
+ *   extensionInstalled?: boolean,
+ *   extensionSource?: string,
+ *   advanced?: boolean,
+ * }} [options]
+ *   `profileGuids: null` means every profile; `workgroup: false` skips the workgroup
+ *   step; `extensionInstalled` adds the external `pi install` step; `advanced` adds
+ *   the Python API step and sets the flag.
  * @returns {{
  *   next: any,
  *   steps: Array<{ id: string, title: string, changed: boolean, details: string[], blocked?: string }>,
@@ -184,6 +193,38 @@ export function planInstall(prefs, options = {}) {
 		workgroupAdded: false,
 		triggers: /** @type {Array<{ profileGuid: string, profileName: string, createdKey: boolean }>} */ ([]),
 	};
+
+	// 0. the Pi extension itself — an action outside preferences, so it mutates nothing
+	if (options.extensionInstalled !== undefined) {
+		const installed = options.extensionInstalled === true;
+		steps.push({
+			id: "extension",
+			title: "Pi extension",
+			changed: !installed,
+			details: [
+				installed
+					? "already installed for Pi"
+					: `install ${options.extensionSource ?? "this package"} with \`pi install\``,
+			],
+		});
+	}
+
+	// 0b. the Python API, only on the advanced path: it is what lets iTerm2 own
+	// the status wording and palette instead of us writing escape sequences.
+	if (options.advanced) {
+		const alreadyOn = prefs.EnableAPIServer === 1 || prefs.EnableAPIServer === true;
+		if (!alreadyOn) next.EnableAPIServer = 1;
+		steps.push({
+			id: "python-api",
+			title: "Python API",
+			changed: !alreadyOn,
+			details: [
+				alreadyOn
+					? "already enabled"
+					: "enable it so iTerm2 reports status itself (macOS asks you to confirm; needs a restart)",
+			],
+		});
+	}
 
 	// 1. toolbelt tool
 	{

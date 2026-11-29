@@ -16,6 +16,7 @@
 import { applySetup, applyUninstall } from "./apply.mjs";
 import { prefsDomain, readPrefs, readRecord, supportDir } from "./prefs.mjs";
 import { isInstalled, isPiTrigger, planInstall, planUninstall, profiles, WORKGROUP_NAME } from "./plan.mjs";
+import { packageInfo, readPackages, isInstalled as isExtensionInstalled } from "./pi.mjs";
 import { profileChoices, summarize, WILL_NOT_TOUCH } from "./summary.mjs";
 import { bold, confirm, dim, green, interactive, multiSelect, note, red, yellow } from "./ui.mjs";
 import {
@@ -43,7 +44,8 @@ ${bold("Options")}
   --profiles all|none|1,2  profiles for the auto-enter triggers (default: all)
   --review-command CMD     command the Review pane runs
   --json                   machine-readable output
-  --advanced               also enable the Python API and the hook transport (not yet implemented)
+  --advanced               also enable iTerm2's Python API, so it owns the status wording
+                           and palette (macOS asks you to confirm; needs a restart)
   -h, --help               this text
 
 ${bold("Why iTerm2 may need to close")}
@@ -139,6 +141,12 @@ async function applyNow(action, options) {
 	console.log();
 	console.log(green(result.changed ? "Done — preferences written and verified." : "Nothing to change."));
 	if (result.backup) console.log(dim(`Backup: ${result.backup}`));
+	if (result.extension && !result.extension.ok) {
+		console.log();
+		console.log(yellow("The Pi extension could not be installed:"));
+		console.log(dim(`  ${result.extension.error}`));
+		console.log(dim(`  Install it yourself with: pi install ${result.extension.source}`));
+	}
 	if (action === "setup") nextSteps();
 	else console.log(dim("The extension itself is removed separately: pi uninstall pi-iterm2-status"));
 	return 0;
@@ -235,17 +243,20 @@ async function guided(command, prefs, list, plan, options) {
 }
 
 async function commandSetup(flags) {
-	if (flags.advanced) {
-		console.log(yellow("--advanced (Python API + hook transport) is not implemented in this build."));
-		console.log(dim("The default path needs no Python API."));
-		console.log();
-	}
-
 	const prefs = await readPrefs();
 	const list = profiles(prefs);
 	const profileGuids = selectProfiles(list, flags.profiles);
 	const reviewCommand = typeof flags.reviewCommand === "string" ? flags.reviewCommand : undefined;
-	const options = { profileGuids, reviewCommand };
+
+	const info = packageInfo();
+	const extensionInstalled = isExtensionInstalled(await readPackages(), info);
+	const options = {
+		profileGuids,
+		reviewCommand,
+		extensionInstalled,
+		extensionSource: info.source,
+		advanced: Boolean(flags.advanced),
+	};
 
 	const plan = planInstall(prefs, options);
 	const blocked = plan.steps.find((step) => step.blocked);
@@ -366,6 +377,14 @@ async function commandStatus() {
 		"Auto-enter triggers",
 		state.profilesWithTriggers.length > 0,
 		state.profilesWithTriggers.length > 0 ? state.profilesWithTriggers.join(", ") : "no profile reports jobName=pi",
+	);
+
+	const info = packageInfo();
+	const extensionInstalled = isExtensionInstalled(await readPackages(), info);
+	line("Pi extension", extensionInstalled, extensionInstalled ? info.source : `not in Pi's packages — pi install ${info.source}`);
+	const apiOn = prefs.EnableAPIServer === 1 || prefs.EnableAPIServer === true;
+	console.log(
+		`  ${"Python API".padEnd(22)} ${apiOn ? green("enabled") : dim("not enabled")}  ${dim(apiOn ? "iTerm2 can report status itself" : "status falls back to escape sequences")}`,
 	);
 
 	const pending = await readPending();

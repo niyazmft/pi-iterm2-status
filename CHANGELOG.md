@@ -8,6 +8,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **The extension installs itself.** Setup reads Pi's own record of installed
+  packages (`~/.pi/agent/settings.json` → `packages`) and, if this package is
+  missing, runs `pi install` with the right source — the registry name when it came
+  from npm, the checkout path otherwise. A zero exit code is not accepted as
+  success: Pi's settings are re-read and the package must be listed. `status` now
+  reports the extension and the Python API alongside the iTerm2 settings.
+- **`--advanced`**: enables iTerm2's `EnableAPIServer` so iTerm2 owns the status
+  wording, palette and background-task counts instead of the extension writing
+  escape sequences. Takes effect on iTerm2's next launch (macOS asks for
+  confirmation); the extension's probe then selects the `hook` layer and falls
+  back to `osc` if the API is not listening. Recorded in the record file.
+
 - **Guided install.** In a terminal, `setup` / `uninstall` now show a summary of
   every change, ask a single yes/no, offer a checkbox list of profiles for the
   auto-enter triggers (`space`, `a`, `enter`, `q` to skip), re-plan from what was
