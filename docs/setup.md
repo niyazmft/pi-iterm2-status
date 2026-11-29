@@ -6,8 +6,8 @@ this file is the contract for the installer work. What exists today is
 `cli/bplist.mjs`, `cli/equal.mjs`, `cli/prefs.mjs`, `cli/plan.mjs` and
 `cli/main.mjs` — `setup`, `uninstall`, `status`, `profiles`, each writing only
 with `--apply` — covered by `test/cli.test.ts`. Still missing: the interactive
-pickers, the summary/confirm flow, the extension-install step, `--advanced`,
-`--resume`, and `verify`.
+pickers, the summary/confirm flow, the extension-install step, `--advanced`
+and `verify`. `--relaunch` exists and is the recommended path (§6).
 
 Verified end to end on a throwaway domain seeded from real preferences: install
 then uninstall returns the domain to a state indistinguishable from the original
@@ -218,47 +218,60 @@ untouchable.
 
 ---
 
-## 6. Restarts: how the two paths differ
+## 6. Restarts: what was measured, and what the installer does
 
-The hard constraint: **iTerm2 holds preferences in memory and rewrites them on
-change and on quit.** A write made behind its back can be silently clobbered.
-All writes therefore go through `defaults`/cfprefsd, never by editing the plist
-file directly (§8), and every install ends with a durability check.
+**The original plan said the default path needs no restart. That was wrong for
+everything except status, and the experiment that proved it is worth recording.**
 
-**Default path (no Python API).**
-Nothing requires iTerm2 to restart for *status* — the `osc` layer is just
-`OSC 21337` on the TTY. The prefs-written parts (workgroup, triggers, toolbelt
-tool) are the ones at risk. So `setup` writes them, then:
+Measured on a real machine (iTerm2 3.7.9), by writing to the live domain and then
+observing it:
 
-- prints `⌘⇧B` as the single manual action for the toolbelt;
-- runs the **durability check**: after a short delay, re-read the prefs and
-  confirm `Workgroups` still contains `pi-iterm2-status` and the triggers are
-  still there;
-- if iTerm2 clobbered them, it says exactly that, offers to quit and reopen
-  iTerm2 via `osascript`, and re-verifies on the next run (`npx … setup
-  --resume`). It never quits iTerm2 without asking, because the installer may be
-  running inside it.
+| Observation | Meaning |
+|---|---|
+| After the write, `Pi` did **not** appear under Shell > Workgroups | iTerm2 reads workgroups **once, at launch** |
+| Minutes later iTerm2 saved preferences on its own (it added `NoSyncKeyCode0MitigationDisabled_Global`) and `New Bookmarks` came back **byte-identical to the pristine baseline** | the per-profile triggers were **discarded** — iTerm2 saved the profile entries it held in memory, which never had them |
+| `Workgroups` survived that same save | iTerm2 only rewrites keys it has changed; a silent save does not always touch ours, but nothing guarantees the order |
 
-**Advanced path (b) — `--advanced`.**
-Adds `EnableAPIServer = 1` and `transport: "hook"` in the record, both of which
-need a relaunch to take effect. The installer stages them, prints the one-line
-resume instruction, and exits without pretending to be finished:
+So: **workgroups need a restart to be seen; triggers are not durable at all while
+iTerm2 runs.** Status itself is unaffected — `OSC 21337` needs no restart and no
+API.
 
-```
-  Staged, not yet active:
-    • Python API enabled          (needs iTerm2 to relaunch)
-    • status transport: hook      (needs a new Pi session)
+### The implemented flow
 
-  Quit iTerm2, reopen it, then run:
-    npx pi-iterm2-status setup --resume
-```
+`setup --relaunch` (recommended, and what the dry run points at):
 
-`--resume` skips completed steps, re-validates, probes the `hook` transport
-against a real session, and falls back to `osc` (recording the fallback) if the
-probe fails. That fallback is the existing behaviour in `transports.ts`; the
-installer only makes it visible instead of silent.
+1. plan and print exactly as usual, then stage the work to `pending.json`;
+2. spawn a **detached worker** (`apply-pending.mjs`) in its own session, so it
+   survives what happens next;
+3. ask iTerm2 to quit via AppleScript — which ends the terminal the installer was
+   running in, and the user's Pi session with it;
+4. the worker waits for iTerm2 to be gone, waits 800 ms for its final preferences
+   write to land, applies, records what it added, and reopens iTerm2;
+5. `status` then reports the outcome from `last-run.json`, and the worker's log is
+   at `relaunch.log`.
 
----
+Failure behaves: if iTerm2 does not quit within the timeout, **nothing is
+written** — the worker logs that, records `ok: false`, clears the staged work, and
+does not reopen (iTerm2 is still there). On any error it reopens iTerm2 anyway,
+because leaving the user with no terminal would be worse.
+
+`--apply` still exists for people who would rather quit iTerm2 themselves. It
+warns when iTerm2 is running, naming the two consequences above.
+
+### Detection
+
+`pgrep -x iTerm2` **silently fails on macOS** — it exits 1 while iTerm2 runs, so a
+worker built on it would apply changes with iTerm2 still up. The check is
+therefore `osascript -e 'application id "com.googlecode.iterm2" is running'`,
+which does not launch the app, with a `pgrep -f` fallback for the case where
+Automation permission is denied.
+
+### Why not a "durability check" instead
+
+The earlier design re-read preferences after writing and reported a mismatch.
+That can only detect the damage after it has happened; the triggers are already
+gone by then, and the workgroup is still invisible. Applying while iTerm2 is
+closed is the only ordering that is correct rather than merely observed.
 
 ## 7. Changes to the extension itself
 
@@ -371,7 +384,7 @@ the last line, not done silently.
 |---|---|
 | `npx pi-iterm2-status setup` | guided install, default path |
 | `npx pi-iterm2-status setup --advanced` | adds Python API + `hook` transport, staged |
-| `npx pi-iterm2-status setup --resume` | finish/verify a staged install |
+| `npx pi-iterm2-status setup --relaunch` | quit iTerm2, apply while closed, reopen (recommended) |
 | `npx pi-iterm2-status setup --yes` | non-interactive; picks all defaults, skips the picker |
 | `npx pi-iterm2-status status` | every step as `done` / `missing` / `stale`, plus the live transport |
 | `npx pi-iterm2-status verify` | emits one `OSC 21337` + `OSC 9;4` in this tab so the user can see it work |
@@ -386,7 +399,7 @@ writes.
 
 | Risk | Mitigation |
 |---|---|
-| iTerm2 clobbers externally-written prefs | write via `defaults import` (cfprefsd); durability check; ask before quitting iTerm2; `--resume` |
+| iTerm2 clobbers externally-written prefs | **confirmed** for per-profile triggers. Fixed by applying only while iTerm2 is closed (`--relaunch`), not by detecting it afterwards |
 | The hand-written bplist writer is wrong somewhere | 33 CLI tests including a real-domain round trip; verified against `PlistBuddy`, `plutil -lint` and Python `plistlib` on the actual 28 KB file; post-write read-back comparison |
 | Unreadable `Workgroups` blob | block the write, never overwrite |
 | Workgroup JSON schema drifts between iTerm2 versions | validate only the fields we need; drop unknown toolbar kinds; if iTerm2 drops the entry after a relaunch, `status` says `stale` with the version it was written against |

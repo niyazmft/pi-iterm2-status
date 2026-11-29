@@ -6,6 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`--relaunch`**: the reliable way to install. Stages the work, starts a detached
+  worker, asks iTerm2 to quit, applies while it is closed, then reopens it.
+  Measured first: iTerm2 reads workgroups only at launch, and rewrites a profile's
+  triggers from memory whenever it saves preferences, so anything written while it
+  runs is invisible until a restart and silently destroyed afterwards. The worker
+  refuses to apply if iTerm2 does not quit, always reopens it on failure, and
+  records the outcome for `status` to report.
+- `uninstall --relaunch`, `status` now reports a staged install and the last run.
+
 ### Changed
 
 - **Toolchain: Node only, Bun removed.** Tests run on `node:test` with
