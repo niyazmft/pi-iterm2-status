@@ -59,15 +59,27 @@ export async function readPackages() {
  * path (a checkout installed as `pi install ./`)?
  */
 export function isInstalled(packages, info) {
-	return packages.some((entry) => {
+	return matchedEntry(packages, info) !== null;
+}
+
+/**
+ * The entry Pi actually recorded, or null.
+ *
+ * Worth returning the entry rather than a boolean: a checkout reports its own path
+ * as the source, so `isInstalled` alone would make `status` claim the extension is
+ * installed from the checkout even when Pi recorded `npm:pi-iterm2-status`.
+ */
+export function matchedEntry(packages, info) {
+	for (const entry of packages) {
 		const value = String(entry).trim();
-		if (value === info.source) return true;
-		if (value === `npm:${info.name}`) return true;
+		if (value === info.source) return value;
+		if (value === `npm:${info.name}`) return value;
 		// Tolerate an `@version` suffix and a trailing slash on a path.
-		if (value.split("@")[0] === `npm:${info.name}`) return true;
-		if (value.replace(/\/+$/, "") === info.dir) return true;
-		return value.includes(info.name);
-	});
+		if (value.split("@")[0] === `npm:${info.name}`) return value;
+		if (value.replace(/\/+$/, "") === info.dir) return value;
+		if (value.includes(info.name)) return value;
+	}
+	return null;
 }
 
 /**

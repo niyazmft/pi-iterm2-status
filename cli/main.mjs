@@ -16,7 +16,7 @@
 import { applySetup, applyUninstall } from "./apply.mjs";
 import { prefsDomain, readPrefs, readRecord, supportDir } from "./prefs.mjs";
 import { isInstalled, isPiTrigger, planInstall, planUninstall, profiles, WORKGROUP_NAME } from "./plan.mjs";
-import { packageInfo, readPackages, isInstalled as isExtensionInstalled } from "./pi.mjs";
+import { matchedEntry, packageInfo, readPackages } from "./pi.mjs";
 import { probeLive, resolveIt2, staticChecks, targetArgs } from "./verify.mjs";
 import { profileChoices, summarize, WILL_NOT_TOUCH } from "./summary.mjs";
 import { bold, confirm, dim, green, interactive, multiSelect, note, red, yellow } from "./ui.mjs";
@@ -269,7 +269,7 @@ async function commandSetup(flags) {
 	const reviewCommand = typeof flags.reviewCommand === "string" ? flags.reviewCommand : undefined;
 
 	const info = packageInfo();
-	const extensionInstalled = isExtensionInstalled(await readPackages(), info);
+	const extensionInstalled = matchedEntry(await readPackages(), info) !== null;
 	const options = {
 		profileGuids,
 		reviewCommand,
@@ -400,8 +400,8 @@ async function commandStatus() {
 	);
 
 	const info = packageInfo();
-	const extensionInstalled = isExtensionInstalled(await readPackages(), info);
-	line("Pi extension", extensionInstalled, extensionInstalled ? info.source : `not in Pi's packages — pi install ${info.source}`);
+	const recorded = matchedEntry(await readPackages(), info);
+	line("Pi extension", recorded !== null, recorded ?? `not in Pi's packages — pi install ${info.source}`);
 	const apiOn = prefs.EnableAPIServer === 1 || prefs.EnableAPIServer === true;
 	console.log(
 		`  ${"Python API".padEnd(22)} ${apiOn ? green("enabled") : dim("not enabled")}  ${dim(apiOn ? "iTerm2 can report status itself" : "status falls back to escape sequences")}`,
@@ -437,7 +437,7 @@ async function commandVerify(flags) {
 		prefs,
 		packages: await readPackages(),
 		extension: info,
-		isExtensionInstalled,
+		matchExtension: matchedEntry,
 		it2Path,
 	});
 

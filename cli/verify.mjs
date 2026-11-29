@@ -54,21 +54,21 @@ export function targetArgs(env = process.env) {
  *   prefs: any,
  *   packages: string[],
  *   extension: { name: string, source: string },
- *   isExtensionInstalled: (packages: string[], info: any) => boolean,
+ *   matchExtension: (packages: string[], info: any) => string | null,
  *   it2Path: string | null,
  *   workgroupId?: string,
  * }} input
  */
-export function staticChecks({ prefs, packages, extension, isExtensionInstalled, it2Path, workgroupId = "pi-iterm2-status" }) {
+export function staticChecks({ prefs, packages, extension, matchExtension, it2Path, workgroupId = "pi-iterm2-status" }) {
 	/** @type {Array<{ id: string, label: string, ok: boolean, detail: string, info?: boolean }>} */
 	const checks = [];
 
-	const installed = isExtensionInstalled(packages, extension);
+	const recorded = matchExtension(packages, extension);
 	checks.push({
 		id: "extension",
 		label: "Pi extension",
-		ok: installed,
-		detail: installed ? extension.source : `missing from Pi's packages — pi install ${extension.source}`,
+		ok: recorded !== null,
+		detail: recorded ?? `missing from Pi's packages — pi install ${extension.source}`,
 	});
 
 	const toolbelt = Array.isArray(prefs.ToolbeltTools) && prefs.ToolbeltTools.map(String).includes("Session Status");

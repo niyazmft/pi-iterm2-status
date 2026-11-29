@@ -24,7 +24,7 @@ import {
 	profiles,
 } from "../cli/plan.mjs";
 import { clearPending, readLastRun, readPending, stagePending, writeLastRun } from "../cli/relaunch.mjs";
-import { isInstalled as isExtensionInstalled } from "../cli/pi.mjs";
+import { isInstalled as isExtensionInstalled, matchedEntry } from "../cli/pi.mjs";
 import { profileChoices, summarize } from "../cli/summary.mjs";
 import { parseStatus, probeLive, staticChecks } from "../cli/verify.mjs";
 
@@ -489,6 +489,12 @@ describe("extension detection", () => {
 		assert.equal(isExtensionInstalled([], info), false);
 		assert.equal(isExtensionInstalled(["npm:pi-subagents", "git:github.com:x/y"], info), false);
 	});
+
+	test("reports the entry Pi recorded, so a checkout does not claim itself", () => {
+		assert.equal(matchedEntry(["npm:pi-iterm2-status"], info), "npm:pi-iterm2-status");
+		assert.equal(matchedEntry(["/repo/pi-iterm2-status/"], info), "/repo/pi-iterm2-status/");
+		assert.equal(matchedEntry([], info), null);
+	});
 });
 
 describe("plan steps for the extension and the Python API", () => {
@@ -576,7 +582,7 @@ describe("verify: static checks", () => {
 			prefs,
 			packages: ["npm:pi-iterm2-status"],
 			extension: info,
-			isExtensionInstalled,
+			matchExtension: matchedEntry,
 			it2Path: "/Applications/iTerm.app/Contents/Resources/utilities/it2",
 			...overrides,
 		});
