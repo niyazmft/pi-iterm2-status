@@ -1,6 +1,6 @@
 {
   "name": "pi-iterm2-status",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Native iTerm2 Session Status, tab subtitle and progress ring for the Pi coding agent. Zero configuration.",
   "keywords": [
     "pi-package",
