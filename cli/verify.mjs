@@ -69,11 +69,14 @@ export function staticChecks({ prefs, packages, extension, matchExtension, it2Pa
 	checks.push({
 		id: "triggers",
 		label: "Auto-enter triggers",
-		ok: withTriggers.length > 0,
+		// Optional by design: no triggers means the workgroup waits to be asked, which
+		// is the default. Enabled ones are still worth naming.
+		ok: true,
+		...(withTriggers.length === 0 ? { info: true } : {}),
 		detail:
 			withTriggers.length > 0
 				? `${triggerCount} on ${withTriggers.map((p) => p.name).join(", ")}`
-				: "no profile has jobName=pi — run setup",
+				: "none — the workgroup opens from Shell > Workgroups > Pi (enable with --profiles all)",
 	});
 
 	checks.push({

@@ -173,9 +173,10 @@ const clone = (value) => structuredClone(value);
  *   extensionSource?: string,
  *   advanced?: boolean,
  * }} [options]
- *   `profileGuids: null` means every profile; `workgroup: false` skips the workgroup
- *   step; `extensionInstalled` adds the external `pi install` step; `advanced` adds
- *   the Python API step and sets the flag.
+ *   `profileGuids` defaults to `[]`, i.e. no auto-enter triggers; `null` means every
+ *   profile, which is what `--profiles all` passes. `workgroup: false` skips the
+ *   workgroup step; `extensionInstalled` adds the external `pi install` step;
+ *   `advanced` adds the Python API step and sets the flag.
  * @returns {{
  *   next: any,
  *   steps: Array<{ id: string, title: string, changed: boolean, details: string[], blocked?: string }>,
@@ -183,7 +184,9 @@ const clone = (value) => structuredClone(value);
  * }}
  */
 export function planInstall(prefs, options = {}) {
-	const { profileGuids = null, reviewCommand = DEFAULT_REVIEW_COMMAND, workgroup = true } = options;
+	// Auto-enter is opt-in: with no selection nothing starts the workgroup, so no
+	// second `pi` can be spawned just by opening a terminal.
+	const { profileGuids = [], reviewCommand = DEFAULT_REVIEW_COMMAND, workgroup = true } = options;
 	const next = clone(prefs);
 	/** @type {any[]} */
 	const steps = [];
@@ -283,20 +286,35 @@ export function planInstall(prefs, options = {}) {
 		}
 	}
 
-	// 3. triggers
+	// 3. triggers — declarative: chosen profiles carry the pair, every other profile
+	// ends up without one. That makes `--profiles none` the way to turn auto-enter
+	// off, and makes a re-run converge instead of accumulating.
 	{
 		const bookmarks = next["New Bookmarks"];
 		const all = profiles(prefs);
-		const selected = profileGuids === null ? all : all.filter((p) => profileGuids.includes(p.guid));
+		const wanted = profileGuids === null ? null : new Set(profileGuids);
 		const details = [];
 		let changed = false;
+		let chosen = 0;
 
-		for (const profile of selected) {
+		for (const profile of all) {
 			const bookmark = Array.isArray(bookmarks) ? bookmarks[profile.index] : undefined;
 			if (!bookmark) continue;
 			const existing = Array.isArray(bookmark.Triggers) ? bookmark.Triggers : [];
-			const merged = mergeTriggers(existing);
 			const ours = existing.filter(isPiTrigger).length;
+
+			if (wanted !== null && !wanted.has(profile.guid)) {
+				// Not chosen: auto-enter must not fire here. Write only when there is
+				// something to remove, so an untouched profile stays byte-identical.
+				if (ours === 0) continue;
+				bookmark.Triggers = existing.filter((trigger) => !isPiTrigger(trigger));
+				changed = true;
+				details.push(`${profile.name}: remove ${ours} pi trigger${ours === 1 ? "" : "s"} (not selected)`);
+				continue;
+			}
+
+			chosen += 1;
+			const merged = mergeTriggers(existing);
 			const isSame = deepEqual(merged, existing);
 			if (!isSame) {
 				record.triggers.push({
@@ -317,7 +335,7 @@ export function planInstall(prefs, options = {}) {
 			);
 		}
 
-		if (selected.length === 0) details.push("no profiles selected");
+		if (chosen === 0) details.unshift("none selected — Pi opens this workgroup only when you ask (Shell > Workgroups > Pi)");
 		steps.push({ id: "triggers", title: "Auto-enter triggers", changed, details });
 	}
 
@@ -462,6 +480,7 @@ export function isInstalled(prefs) {
 		workgroup: hasWorkgroup,
 		workgroupError: decoded.error,
 		profilesWithTriggers: withTriggers.map((p) => p.name),
-		complete: toolbelt && hasWorkgroup && withTriggers.length > 0,
+		// Auto-enter is optional, so an install without it is still complete.
+		complete: toolbelt && hasWorkgroup,
 	};
 }

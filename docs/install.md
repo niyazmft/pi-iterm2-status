@@ -51,10 +51,13 @@ JSON.
 pi-iterm2-status setup
 ```
 
-It reads your preferences, shows exactly what it will change, asks one yes/no, asks
-which profiles should auto-enter the workgroup (space toggles, `a` for all, `enter`
-accepts, `q` skips the step), and finally offers to close iTerm2 so the change is
-applied while it is shut.
+It reads your preferences, shows exactly what it will change, asks one yes/no, offers
+the auto-enter profile picker (**nothing checked** — see below), and finally offers to
+close iTerm2 so the change is applied while it is shut.
+
+Auto-enter is opt-in on purpose: entering the workgroup starts the Review pane's own
+`pi`, so a layout that opens by itself would spawn an agent nobody asked for. Leave
+the picker empty and the workgroup simply waits under **Shell → Workgroups → Pi**.
 
 That last part is not ceremony: iTerm2 reads workgroups only when it starts, and
 rewrites a profile's triggers from memory whenever it saves preferences. Changes
@@ -69,9 +72,9 @@ pi-iterm2-status setup --relaunch   # apply, closing iTerm2 if needed
 pi-iterm2-status setup --apply      # write now, without closing iTerm2 (triggers may be lost)
 ```
 
-Add `--advanced` to also enable the Python API, `--profiles 1,2` to choose the
-profiles up front, or `--review-command 'pi /review'` to change what the Review pane
-runs.
+Add `--advanced` to also enable the Python API, `--profiles all` to opt into
+auto-enter everywhere (`--profiles 1,2` for a subset, `--profiles none` to turn it
+back off), or `--review-command 'pi /review'` to change what the Review pane runs.
 
 ## Check it worked
 
@@ -84,8 +87,9 @@ pi-iterm2-status verify    # asserts it works, not just that it is configured
 for the session status, writes a sentinel, reads it back, then restores what was
 there. From a plain shell it reports what it skipped and why.
 
-In iTerm2: **Shell → Workgroups → Pi** should list the workgroup, and running `pi`
-in one of the profiles you picked should enter it and leave it automatically.
+In iTerm2: **Shell → Workgroups → Pi** should list the workgroup. If you ticked
+profiles in the picker (or passed `--profiles all`), running `pi` in one of them
+also enters it and leaves it automatically.
 
 ## Removing it
 

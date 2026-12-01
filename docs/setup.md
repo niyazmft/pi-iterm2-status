@@ -32,11 +32,11 @@ on the authoring machine's real preferences:
 | # | Question | Decision |
 |---|---|---|
 | 1 | Where does setup run? | A **standalone CLI** run by the user: `npx pi-iterm2-status setup`. npm is the distribution channel; nothing to install beyond Node. |
-| 2 | Scope | **Full parity** with iTerm2's Claude Code installer: toolbelt, Session Status tool, Workgroup, auto-enter triggers, uninstall. |
+| 2 | Scope | **Full parity** with iTerm2's Claude Code installer: toolbelt, Session Status tool, Workgroup, auto-enter triggers, uninstall — with one deliberate default change: auto-enter is **off unless asked for** (§4). |
 | 3 | Python API | **(c) + (b).** Default path never enables it and never restarts iTerm2. `--advanced` opts into enabling it and pinning the `hook` transport, staged across a relaunch. |
 | 4 | Workgroup shape | **Straight mirror**: Chat (root) / Diff (peer) / Review (peer). Diff is copied from iTerm2's own generic definition. Review is a plain `pi` session. |
 | 5 | First-run nudge | **None.** No TUI notice, no macOS notification. Onboarding starts when the user runs `setup` or reads the README. |
-| 6 | Trigger profiles | **Interactive multi-select**, all profiles checked by default. Idempotent — an existing Pi pair is replaced, never stacked. |
+| 6 | Trigger profiles | **Interactive multi-select, none checked by default.** Opt-in, and declarative: profiles you do not pick have their Pi pair removed, so re-running `setup --profiles none` turns auto-enter off. |
 
 Tooling: **zero runtime dependencies.** Everything goes through macOS's own
 `plutil`, `defaults` and `osascript`.
@@ -121,7 +121,7 @@ Each of its steps has an equivalent here, and the differences are deliberate:
 | Install the hook into `~/.claude/settings.json` | nothing to install | the extension *is* the hook, in-process |
 | Show the toolbelt, enable Session Status | same pref key, same tool | identical |
 | Add the Claude Code Workgroup | add `pi-iterm2-status` | Review is a plain `pi` session, not `codeReview` mode |
-| Auto-Enter triggers on chosen profiles | same `matchType 113/114` pair | keyed on `jobName = pi` |
+| Auto-Enter triggers on chosen profiles | same `matchType 113/114` pair, **opt-in** | keyed on `jobName = pi`; off by default, because entering the workgroup starts the Review pane's own `pi` |
 | One-time "want to try it?" banner | none | deliberate: nothing here can make iTerm2 offer it |
 | Repair a broken install (Claude rewrites its settings and drops the hook) | `verify` reports missing pieces | nothing rewrites our settings; a lost workgroup or trigger shows up as `FAIL`, and `setup` reinstalls it |
 | Uninstall removes hook, workgroup, triggers; asks about the Python API | `uninstall` removes workgroup and triggers, never the API flag | other tools may depend on it, so it is left exactly as found |
@@ -132,8 +132,8 @@ banner (iTerm2 decides when to offer its own integration, and it only knows abou
 
 ## 3. What `setup` does, in order
 
-In a terminal, `setup` is **guided**: it lists every change, asks one yes/no, asks
-which profiles should auto-enter the workgroup, and only then writes. With no TTY
+In a terminal, `setup` is **guided**: it lists every change, asks one yes/no, offers
+the auto-enter profile picker (nothing checked), and only then writes. With no TTY
 (scripts, CI, `pi` itself) it never prompts: it prints the plan and writes only if
 `--relaunch`, `--yes` or `--apply` was passed. The logic lives in
 `cli/summary.mjs` (pure, tested) and `cli/ui.mjs` (raw-mode keys, degrades to the
@@ -234,35 +234,43 @@ Deliberate differences from Claude's, and why:
 - **Review is `regular`**, not `codeReview`. Overridable at install time:
   `--review-command '<cmd>'`, or by running whichever Pi review command the user
   prefers.
+- **Auto-enter is opt-in.** Claude's installer writes the trigger pair for you; we
+  write none unless the user picks profiles (picker, or `--profiles all`). The
+  reason is not tidiness: a workgroup that opens itself also starts the Review
+  pane's `pi`, which reviews the working tree and spends tokens with nobody having
+  asked. A layout that appears by itself must not start an agent.
 - **`gitStatus` kept on Chat** — generic, and it is what makes the diff pane
   legible.
 
-Entering it: `Shell > Workgroups > Pi`, or automatically via §5.
+Entering it: `Shell > Workgroups > Pi`, or automatically via §5 when enabled.
 
 ---
 
 ## 5. Triggers
 
-Interactive picker, all checked, mirroring iTerm2's installer:
+**Off by default.** Nothing opens the workgroup behind your back, because entering
+it starts the Review pane's `pi`. The guided picker offers the profiles with none
+checked; `--profiles all` opts in for every profile, `--profiles 1,2` for a subset.
 
 ```
-  Profiles to auto-enter the Pi workgroup:
+  Auto-enter the Pi workgroup in these profiles? (none by default)
 
-    [x] Default
-    [x] Hotkey Window
+    [ ] Default
+    [ ] Hotkey Window
 
-  space toggles, enter accepts, a skips this step
+  space toggles · a all · enter accepts · q skips this step
 ```
 
 Written per chosen profile: `matchType 113` (`parameter = "pi-iterm2-status"`,
 `jobName = pi`) and `matchType 114` (`leaderOnly = 1`, empty `parameter`).
 
-**Idempotency rule:** before writing, remove every existing trigger whose
+**Idempotency and removal:** before writing, remove every existing trigger whose
 `action` is `iTermEnterWorkgroupTrigger`/`iTermExitWorkgroupTrigger` **and**
-whose `eventParams.jobName` is `pi`. Then append the fresh pair. Re-running
-`setup` any number of times leaves exactly one pair per profile. Triggers for
-`jobName = claude` are never matched by that filter and are structurally
-untouchable.
+whose `eventParams.jobName` is `pi`; then append the fresh pair. The plan is
+declarative: a profile that is *not* chosen has its Pi pair removed. So re-running
+`setup --profiles none` is how auto-enter is turned off, and repeated runs always
+leave exactly one pair per chosen profile. Triggers for `jobName = claude` are
+never matched by that filter and are structurally untouchable.
 
 ---
 

@@ -139,13 +139,34 @@ describe("profiles", () => {
 });
 
 describe("planInstall", () => {
-	test("on a fresh domain it changes all three things", () => {
+	test("on a fresh domain it adds the tool and workgroup but no auto-enter", () => {
 		const prefs = { "New Bookmarks": [{ Name: "Default", Guid: "G1" }] };
 		const { next, steps } = planInstall(prefs);
-		assert.equal(steps.every((s: any) => s.changed), true);
 		assert.deepEqual(next.ToolbeltTools, ["Session Status"]);
 		assert.deepEqual(decodeWorkgroups(next).list.map((w: any) => w.uniqueIdentifier), [WORKGROUP_ID]);
+		assert.equal(steps.find((s: any) => s.id === "triggers")?.changed, false);
+		assert.deepEqual(next["New Bookmarks"][0].Triggers ?? [], [], "the profile is left untouched");
+	});
+
+	test("opts into auto-enter everywhere only when asked", () => {
+		const prefs = { "New Bookmarks": [{ Name: "Default", Guid: "G1" }] };
+		const { next } = planInstall(prefs, { profileGuids: null });
 		assert.equal(next["New Bookmarks"][0].Triggers.length, 2);
+	});
+
+	test("removes auto-enter from profiles it no longer covers", () => {
+		const installed = planInstall(fixture(), { profileGuids: null }).next;
+		assert.equal(installed["New Bookmarks"][0].Triggers.filter(isPiTrigger).length, 2);
+
+		const { next, steps } = planInstall(installed, { profileGuids: [] });
+		const piTriggers = next["New Bookmarks"].flatMap((p: any) => (p.Triggers ?? []).filter(isPiTrigger));
+		assert.deepEqual(piTriggers, [], "turning auto-enter off converges");
+		assert.equal(steps.find((s: any) => s.id === "triggers")?.changed, true);
+		// Claude's trigger in the same profile is not ours to touch.
+		assert.equal(
+			next["New Bookmarks"][0].Triggers.filter((t: any) => t.eventParams?.jobName === "claude").length,
+			1,
+		);
 	});
 
 	test("keeps existing toolbelt tools and other workgroups", () => {
@@ -204,10 +225,13 @@ describe("isInstalled", () => {
 		assert.deepEqual(state.profilesWithTriggers, []);
 	});
 
-	test("reports a complete install", () => {
+	test("reports a complete install, with auto-enter optional", () => {
 		const { next } = planInstall(fixture());
 		assert.equal(isInstalled(next).complete, true);
-		assert.deepEqual(isInstalled(next).profilesWithTriggers, ["Default", "Hotkey Window", "Profile 3"]);
+		assert.deepEqual(isInstalled(next).profilesWithTriggers, []);
+
+		const optedIn = planInstall(fixture(), { profileGuids: null }).next;
+		assert.deepEqual(isInstalled(optedIn).profilesWithTriggers, ["Default", "Hotkey Window", "Profile 3"]);
 	});
 });
 
