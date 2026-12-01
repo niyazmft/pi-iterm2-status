@@ -20,10 +20,11 @@ export async function run() {
 	console.log(bold("State"));
 	line("Session Status tool", state.toolbelt, state.toolbelt ? "" : "ToolbeltTools lacks it");
 	line("Pi workgroup", state.workgroup, state.workgroupError ?? WORKGROUP_NAME);
-	line(
-		"Auto-enter triggers",
-		state.profilesWithTriggers.length > 0,
-		state.profilesWithTriggers.length > 0 ? state.profilesWithTriggers.join(", ") : "no profile reports jobName=pi",
+	const triggers = state.profilesWithTriggers;
+	console.log(
+		`  ${"Auto-enter triggers".padEnd(22)} ${triggers.length > 0 ? green("installed") : dim("off")}  ${dim(
+			triggers.length > 0 ? triggers.join(", ") : "optional — enable with setup --profiles all",
+		)}`,
 	);
 
 	const info = packageInfo();

@@ -13,12 +13,16 @@ import { guided } from "./guided.mjs";
 
 /**
  * Resolve `--profiles` into a list of GUIDs.
+ *
+ * No flag means **no auto-enter** — the default for every install. `--profiles all`
+ * opts in for every profile; `--profiles none` is how an existing install turns it
+ * back off.
  * @param {any[]} list
  * @param {string | boolean | undefined} spec
  */
 function selectProfiles(list, spec) {
-	if (spec === undefined || spec === true || spec === "all") return null;
-	if (spec === "none" || spec === "") return [];
+	if (spec === "all") return null;
+	if (spec === undefined || spec === true || spec === "none" || spec === "") return [];
 	const wanted = String(spec)
 		.split(",")
 		.map((s) => s.trim())
@@ -46,6 +50,8 @@ export async function run(flags) {
 	const extensionInstalled = matchedEntry(await readPackages(), info) !== null;
 	const options = {
 		profileGuids,
+		// Only the guided path asks; `--profiles` given means the answer is already known.
+		chooseProfiles: flags.profiles === undefined,
 		reviewCommand,
 		extensionInstalled,
 		extensionSource: info.source,

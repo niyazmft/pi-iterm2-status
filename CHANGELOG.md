@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.5] — 2026-12-01
+
+### Changed
+
+- **Auto-enter is now opt-in.** `setup` writes no trigger pair unless profiles are
+  chosen (`--profiles all`, `--profiles 1,2`, or the guided picker, which now starts
+  with nothing checked). The trigger pair itself is unchanged; what changed is that
+  installing the package no longer rearranges the window or starts a second agent on
+  its own. Reason: entering the workgroup starts the Review pane's `pi`, which runs a
+  real review of the working tree — tokens and session history spent with nobody
+  having asked. A layout that appears by itself must not start an agent.
+- **Triggers are now declarative.** Profiles that are *not* chosen have their Pi
+  trigger pair removed, so `setup --profiles none` turns auto-enter off in one
+  command. Before, `--profiles none` was a no-op and turning it off took an uninstall
+  followed by a reinstall. Claude's triggers are matched by a different `jobName` and
+  are never touched.
+
+### Fixed
+
+- `status` and `verify` no longer report missing auto-enter triggers as an failure;
+  they name them as optional and say how to enable them.
+
 ## [0.1.4] — 2026-11-29
 
 ### Fixed

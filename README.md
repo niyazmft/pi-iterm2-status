@@ -18,8 +18,8 @@ View → Toolbelt → Session Status
 
 Status works with no configuration. One guided command adds the rest. The design
 follows iTerm2's own [Claude Code integration](https://iterm2.com/claude-code-integration.html):
-the same session status, the same workgroup shape and the same auto-enter triggers —
-for Pi instead of Claude.
+the same session status, the same workgroup shape, the same trigger pair — with one
+deliberate default change: auto-enter is off until you ask for it.
 
 ## Features
 
@@ -31,8 +31,10 @@ for Pi instead of Claude.
   it works, degrading silently: iTerm2's own agent-hook engine, the documented
   `OSC 21337` sequence, then `it2`. No Python API required.
 - **Tab progress ring** while a turn runs, with exactly one writer.
-- **A Pi workgroup** — Chat, Diff and Review one shortcut apart — that opens when
-  `pi` starts and leaves when it stops.
+- **A Pi workgroup** — Chat, Diff and Review one shortcut apart — opened from
+  `Shell > Workgroups > Pi`. Auto-entering it is opt-in, and off by default.
+- **No surprise agents.** The Review pane runs a `pi` of its own, so the layout is
+  never entered for you unless you asked for that at install time.
 - **Guided installer** that plans every change, asks once, backs your preferences up,
   and applies them while iTerm2 is closed (the only ordering that sticks).
 - **Clean removal:** `uninstall` reverses exactly what it added, verified to restore
@@ -44,8 +46,11 @@ for Pi instead of Claude.
 
 ```bash
 pi install npm:pi-iterm2-status   # register the extension with Pi
-npx pi-iterm2-status setup        # workgroup, sidebar tool, auto-enter triggers
+npx pi-iterm2-status setup        # workgroup, sidebar tool; no auto-enter
 ```
+
+Auto-enter triggers are opt-in: add `--profiles all` (or tick profiles in the picker)
+if you want the workgroup to open and close with `pi` by itself.
 
 Restart Pi (or `/reload`) after the first command, and accept the offer to close
 iTerm2 during setup. Requires macOS, iTerm2 3.7+, Pi, and Node 20+.

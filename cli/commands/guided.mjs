@@ -30,27 +30,24 @@ export async function guided(command, prefs, list, plan, options) {
 	}
 
 	let chosen = options;
-	if (action === "setup") {
-		const triggersStep = plan.steps.find((step) => step.id === "triggers");
-		if (triggersStep?.changed && options.profileGuids === null) {
-			console.log();
-			const picked = await multiSelect({
-				title: "Auto-enter the Pi workgroup in these profiles:",
-				items: profileChoices(list, isPiTrigger).map((choice) => ({
-					label: choice.label,
-					note: choice.note,
-				})),
-				hint: "space toggles · a all · enter accepts · q skips this step",
-				allChecked: true,
-			});
-			// null means "skip": install no triggers at all, rather than guessing.
-			const guids = picked === null ? [] : picked.map((index) => list[index].guid);
-			chosen = { ...options, profileGuids: guids };
-			const replanned = planInstall(prefs, chosen);
-			const triggers = replanned.steps.find((step) => step.id === "triggers");
-			console.log(dim(`  ${triggers ? triggers.details.join("; ") : "no triggers"}`));
-			plan = replanned;
-		}
+	if (action === "setup" && options.chooseProfiles && list.length > 0) {
+		console.log();
+		const picked = await multiSelect({
+			title: "Auto-enter the Pi workgroup in these profiles? (none by default)",
+			items: profileChoices(list, isPiTrigger).map((choice) => ({
+				label: choice.label,
+				note: choice.note,
+			})),
+			hint: "space toggles · a all · enter accepts · q skips this step",
+			allChecked: false,
+		});
+		// null means "skip": install no triggers at all, rather than guessing.
+		const guids = picked === null ? [] : picked.map((index) => list[index].guid);
+		chosen = { ...options, profileGuids: guids };
+		const replanned = planInstall(prefs, chosen);
+		const triggers = replanned.steps.find((step) => step.id === "triggers");
+		console.log(dim(`  ${triggers ? triggers.details.join("; ") : "no triggers"}`));
+		plan = replanned;
 	}
 
 	if (!plan.steps.some((step) => step.changed)) {

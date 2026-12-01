@@ -31,14 +31,24 @@ describe("verify: static checks", () => {
 			"nothing should fail",
 		);
 		assert.equal(byId(checks, "workgroup").detail.includes("3 panes"), true);
-		assert.equal(byId(checks, "triggers").detail.includes("Default"), true);
+		const triggers = byId(checks, "triggers");
+		assert.equal(triggers.ok, true, "auto-enter is optional, so its absence is not a failure");
+		assert.equal(triggers.info, true);
+		assert.ok(triggers.detail.includes("--profiles all"));
 	});
 
-	test("reports a missing extension, workgroup and triggers", () => {
+	test("names the profiles when auto-enter is enabled", () => {
+		const { next } = planInstall(fixture(), { profileGuids: null });
+		const triggers = byId(run(next), "triggers");
+		assert.equal(triggers.ok, true);
+		assert.equal(triggers.info, undefined);
+		assert.ok(triggers.detail.includes("Default"));
+	});
+
+	test("reports a missing extension and workgroup", () => {
 		const checks = run({ "New Bookmarks": [] }, { packages: [] });
 		assert.equal(byId(checks, "extension").ok, false);
 		assert.equal(byId(checks, "workgroup").ok, false);
-		assert.equal(byId(checks, "triggers").ok, false);
 		assert.ok(byId(checks, "extension").detail.includes("pi install"));
 	});
 
