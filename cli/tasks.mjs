@@ -8,7 +8,7 @@
 import { applySetup, applyUninstall } from "./apply.mjs";
 import { prefsDomain } from "./prefs.mjs";
 import { nextSteps } from "./console.mjs";
-import { clearPending, quitIterm, relaunchLogPath, spawnWorker, stagePending } from "./relaunch.mjs";
+import { clearPending, quitIterm, relaunchLogPath, spawnWorker, stagePending, writeLastRun } from "./relaunch.mjs";
 import { bold, dim, green, yellow } from "./ui.mjs";
 
 /**
@@ -44,6 +44,20 @@ async function applyNow(action, options) {
 		);
 		console.log(dim("The extension itself is removed separately: pi uninstall pi-iterm2-status"));
 	}
+
+	// Record the outcome here too: `status` reads this file, and a direct apply used to
+	// leave it showing whatever the last detached worker wrote — a run from days ago.
+	await writeLastRun({
+		ok: true,
+		action,
+		changed: result.changed,
+		backup: result.backup ?? null,
+		message: result.changed
+			? action === "uninstall"
+				? "Removed."
+				: "Installed."
+			: "Nothing to change.",
+	});
 	return 0;
 }
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -74,6 +74,14 @@ describe("cli commands", { skip: hasDefaults ? false : "needs macOS `defaults`" 
 		const output = run("setup", "--apply");
 		assert.ok(output.includes("Profiles"), "the non-guided path prints the profile list");
 		assert.ok(output.includes("Pi workgroup"));
+	});
+
+	test("setup --apply records the run, so status is not stale", () => {
+		const lastRun = JSON.parse(readFileSync(join(home, "last-run.json"), "utf8"));
+		assert.equal(lastRun.ok, true);
+		assert.equal(lastRun.action, "setup");
+		const ageMinutes = (Date.now() - Date.parse(lastRun.at)) / 60000;
+		assert.ok(ageMinutes >= 0 && ageMinutes < 5, `last-run.json is ${ageMinutes} minutes old`);
 	});
 
 	test("status reports the install it just made", () => {

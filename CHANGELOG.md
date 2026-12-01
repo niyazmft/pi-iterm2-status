@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.6] — 2026-12-01
+
+### Fixed
+
+- **A direct apply no longer leaves `status` showing a stale "Last run".** Only the
+  detached worker (`--relaunch`) wrote `last-run.json`; `setup --apply`,
+  `uninstall --apply` and the "iTerm2 is not running" path wrote preferences and
+  returned, so the file kept whatever an older run had left — on this machine, an
+  install from two days earlier. `status` now records the run it performed.
+
 ## [0.1.5] — 2026-12-01
 
 ### Changed
